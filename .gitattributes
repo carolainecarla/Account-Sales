@@ -1,0 +1,3 @@
+# Módulos VBA: Windows-1252 + CRLF, como o editor VBA espera (não converter)
+*.bas -text diff
+*.cls -text diff

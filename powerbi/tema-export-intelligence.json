@@ -1,0 +1,40 @@
+{
+  "name": "Export Intelligence",
+  "dataColors": ["#257DE0", "#F47230", "#00B894", "#F2A600", "#EE7FAC", "#008A17", "#6A4CE2", "#EC4647"],
+  "background": "#FFFFFF",
+  "foreground": "#191919",
+  "tableAccent": "#257DE0",
+  "good": "#0AAC23",
+  "neutral": "#FBB315",
+  "bad": "#DC3C3D",
+  "maximum": "#0E3D7E",
+  "center": "#EFEFEF",
+  "minimum": "#CCE3FD",
+  "textClasses": {
+    "callout": { "fontSize": 28, "fontFace": "Segoe UI Semibold", "color": "#191919" },
+    "title": { "fontSize": 12, "fontFace": "Segoe UI Semibold", "color": "#191919" },
+    "header": { "fontSize": 11, "fontFace": "Segoe UI Semibold", "color": "#191919" },
+    "label": { "fontSize": 10, "fontFace": "Segoe UI", "color": "#666666" }
+  },
+  "visualStyles": {
+    "*": {
+      "*": {
+        "background": [{ "show": true, "color": { "solid": { "color": "#FFFFFF" } }, "transparency": 0 }],
+        "border": [{ "show": true, "color": { "solid": { "color": "#E7E7E7" } }, "radius": 8 }],
+        "dropShadow": [{ "show": false }],
+        "visualHeader": [{ "show": true }],
+        "valueAxis": [{ "gridlineShow": true, "gridlineColor": { "solid": { "color": "#E7E7E7" } }, "gridlineStyle": "solid" }],
+        "categoryAxis": [{ "gridlineShow": false }]
+      }
+    },
+    "page": {
+      "*": { "background": [{ "color": { "solid": { "color": "#F9F9F9" } }, "transparency": 0 }] }
+    },
+    "lineChart": {
+      "*": { "lineStyles": [{ "strokeWidth": 2, "lineChartType": "smooth" }] }
+    },
+    "slicer": {
+      "*": { "header": [{ "fontSize": 9, "fontColor": { "solid": { "color": "#666666" } } }] }
+    }
+  }
+}

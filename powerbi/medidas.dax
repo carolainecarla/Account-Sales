@@ -1,0 +1,383 @@
+// =====================================================================================
+// Export Intelligence · Account Sales — medidas DAX do modelo semântico
+// -------------------------------------------------------------------------------------
+// COMO USAR (Power BI Desktop, modo de exibição de consulta DAX):
+//   1. Crie a tabela de medidas: Página Inicial › Inserir dados › tabela vazia "_Medidas".
+//   2. Abra "Exibição de consulta DAX", cole este arquivo e execute (Ctrl+Enter).
+//   3. Clique em "Atualizar modelo com alterações" (CodeLens acima de DEFINE) para
+//      gravar todas as medidas no modelo de uma vez.
+//   4. Formatos e pastas de exibição: ver powerbi/catalogo-medidas.md.
+//
+// Convenções:
+//   * Receita exportada = valor da mercadoria (sem frete/seguro) dos itens embarcados,
+//     reconhecida na Data_Embarque (relacionamento ativo fVendas[Data_Referencia]).
+//   * Pipeline/Carteira usam Data_Referencia = previsão; medidas "Posição" ignoram datas.
+//   * Metas existem por AM x mês: com filtro de cliente/produto o atingimento fica em branco.
+// =====================================================================================
+DEFINE
+
+    // ------------------------------------------------------------ 00 Base
+    MEASURE '_Medidas'[Data de Corte] =
+        MAX ( dParametro[Data_Corte] )
+
+    MEASURE '_Medidas'[Última Atualização] =
+        MAX ( dParametro[Data_Atualizacao] )
+
+    MEASURE '_Medidas'[Moeda Selecionada] =
+        SELECTEDVALUE ( dMoedaExibicao[Moeda], "USD" )
+
+    MEASURE '_Medidas'[Texto Atualização] =
+        "Dados até " & FORMAT ( [Data de Corte], "dd/mm/yyyy" )
+            & " · atualizado em " & FORMAT ( [Última Atualização], "dd/mm/yyyy hh:nn" )
+            & " · fonte " & SELECTEDVALUE ( dParametro[Fonte_Dados] )
+
+    // ------------------------------------------------------------ 01 Receita
+    MEASURE '_Medidas'[Receita USD] =
+        CALCULATE ( SUM ( fVendas[Valor_USD] ), KEEPFILTERS ( fVendas[Eh_Receita] = TRUE () ) )
+
+    MEASURE '_Medidas'[Receita BRL] =
+        CALCULATE ( SUM ( fVendas[Valor_BRL] ), KEEPFILTERS ( fVendas[Eh_Receita] = TRUE () ) )
+
+    MEASURE '_Medidas'[Receita] =
+        // usar com formato dinâmico: IF([Moeda Selecionada]="BRL","R$ #,0","US$ #,0")
+        IF ( [Moeda Selecionada] = "BRL", [Receita BRL], [Receita USD] )
+
+    MEASURE '_Medidas'[Volume t] =
+        DIVIDE (
+            CALCULATE ( SUM ( fVendas[Peso_kg] ), KEEPFILTERS ( fVendas[Eh_Receita] = TRUE () ) ),
+            1000
+        )
+
+    MEASURE '_Medidas'[Pedidos Embarcados] =
+        CALCULATE ( DISTINCTCOUNT ( fVendas[ID_Pedido] ), KEEPFILTERS ( fVendas[Eh_Receita] = TRUE () ) )
+
+    MEASURE '_Medidas'[Ticket Médio USD] =
+        DIVIDE ( [Receita USD], [Pedidos Embarcados] )
+
+    MEASURE '_Medidas'[Preço Médio USD/kg] =
+        DIVIDE ( [Receita USD], [Volume t] * 1000 )
+
+    MEASURE '_Medidas'[Descontos Concedidos USD] =
+        CALCULATE ( SUM ( fVendas[Desconto_USD] ), KEEPFILTERS ( fVendas[Eh_Receita] = TRUE () ) )
+
+    // ------------------------------------------------------------ 02 Comparativos
+    MEASURE '_Medidas'[Receita USD AA] =
+        CALCULATE ( [Receita USD], SAMEPERIODLASTYEAR ( dCalendario[Data] ) )
+
+    MEASURE '_Medidas'[Var % Receita AA] =
+        VAR Atual = [Receita USD]
+        VAR Anterior = [Receita USD AA]
+        RETURN IF ( NOT ISBLANK ( Anterior ), DIVIDE ( Atual - Anterior, Anterior ) )
+
+    MEASURE '_Medidas'[Receita USD YTD] =
+        CALCULATE (
+            [Receita USD],
+            DATESYTD ( dCalendario[Data] ),
+            dCalendario[Eh_Ate_DataCorte] = TRUE ()
+        )
+
+    MEASURE '_Medidas'[Receita USD YTD AA] =
+        // mesmo intervalo do ano anterior (1/jan até o dia/mês da data de corte)
+        CALCULATE (
+            [Receita USD],
+            DATESYTD ( SAMEPERIODLASTYEAR ( dCalendario[Data] ) ),
+            dCalendario[Eh_Periodo_YTD] = TRUE ()
+        )
+
+    MEASURE '_Medidas'[Var % YTD] =
+        VAR Anterior = [Receita USD YTD AA]
+        RETURN IF ( NOT ISBLANK ( Anterior ), DIVIDE ( [Receita USD YTD] - Anterior, Anterior ) )
+
+    MEASURE '_Medidas'[Receita USD 12M] =
+        CALCULATE ( [Receita USD], DATESINPERIOD ( dCalendario[Data], [Data de Corte], -12, MONTH ) )
+
+    MEASURE '_Medidas'[Receita USD 12M Anterior] =
+        CALCULATE (
+            [Receita USD],
+            DATESINPERIOD ( dCalendario[Data], EDATE ( [Data de Corte], -12 ), -12, MONTH )
+        )
+
+    MEASURE '_Medidas'[Crescimento 12M %] =
+        DIVIDE ( [Receita USD 12M] - [Receita USD 12M Anterior], [Receita USD 12M Anterior] )
+
+    // ------------------------------------------------------------ 03 Margem
+    MEASURE '_Medidas'[Custo Padrão USD] =
+        CALCULATE ( SUM ( fVendas[Custo_USD] ), KEEPFILTERS ( fVendas[Eh_Receita] = TRUE () ) )
+
+    MEASURE '_Medidas'[Margem Bruta Estimada USD] =
+        [Receita USD] - [Custo Padrão USD]
+
+    MEASURE '_Medidas'[Margem Bruta %] =
+        DIVIDE ( [Margem Bruta Estimada USD], [Receita USD] )
+
+    // ------------------------------------------------------------ 04 Metas
+    MEASURE '_Medidas'[Meta USD] =
+        SUM ( fMetas[Meta_Receita_USD] )
+
+    MEASURE '_Medidas'[Meta USD até Data de Corte] =
+        // pro-rata do mês da data de corte (ex.: 3/31 da meta de dezembro em 03/12)
+        VAR Corte = [Data de Corte]
+        RETURN
+            SUMX (
+                VALUES ( dCalendario[Inicio_Mes] ),
+                VAR Ini = dCalendario[Inicio_Mes]
+                VAR Fim = EOMONTH ( Ini, 0 )
+                VAR Fracao =
+                    SWITCH ( TRUE (), Fim <= Corte, 1, Ini > Corte, 0, DIVIDE ( DAY ( Corte ), DAY ( Fim ) ) )
+                RETURN CALCULATE ( [Meta USD] ) * Fracao
+            )
+
+    MEASURE '_Medidas'[Atingimento Meta %] =
+        IF (
+            NOT ( ISFILTERED ( dCliente ) || ISFILTERED ( dProduto ) ),
+            DIVIDE ( [Receita USD], [Meta USD até Data de Corte] )
+        )
+
+    MEASURE '_Medidas'[Gap Meta USD] =
+        IF (
+            NOT ( ISFILTERED ( dCliente ) || ISFILTERED ( dProduto ) ),
+            [Receita USD] - [Meta USD até Data de Corte]
+        )
+
+    MEASURE '_Medidas'[Meta Volume t] =
+        SUM ( fMetas[Meta_Volume_t] )
+
+    // ------------------------------------------------------------ 05 Pipeline e carteira
+    MEASURE '_Medidas'[Pipeline USD] =
+        CALCULATE ( SUM ( fVendas[Valor_USD] ), KEEPFILTERS ( fVendas[Grupo_Status] = "Pipeline" ) )
+
+    MEASURE '_Medidas'[Pipeline Ponderado USD] =
+        CALCULATE ( SUM ( fVendas[Valor_Ponderado_USD] ), KEEPFILTERS ( fVendas[Grupo_Status] = "Pipeline" ) )
+
+    MEASURE '_Medidas'[Carteira USD] =
+        CALCULATE ( SUM ( fVendas[Valor_USD] ), KEEPFILTERS ( fVendas[Grupo_Status] = "Carteira" ) )
+
+    MEASURE '_Medidas'[Pipeline USD Posição] =
+        CALCULATE ( [Pipeline USD], REMOVEFILTERS ( dCalendario ) )
+
+    MEASURE '_Medidas'[Pipeline Ponderado USD Posição] =
+        CALCULATE ( [Pipeline Ponderado USD], REMOVEFILTERS ( dCalendario ) )
+
+    MEASURE '_Medidas'[Carteira USD Posição] =
+        CALCULATE ( [Carteira USD], REMOVEFILTERS ( dCalendario ) )
+
+    MEASURE '_Medidas'[Pedidos em Carteira] =
+        CALCULATE (
+            DISTINCTCOUNT ( fVendas[ID_Pedido] ),
+            KEEPFILTERS ( fVendas[Grupo_Status] = "Carteira" ),
+            REMOVEFILTERS ( dCalendario )
+        )
+
+    MEASURE '_Medidas'[Pedidos em Atraso] =
+        VAR Corte = [Data de Corte]
+        RETURN
+            CALCULATE (
+                DISTINCTCOUNT ( fVendas[ID_Pedido] ),
+                KEEPFILTERS ( fVendas[Grupo_Status] = "Carteira" ),
+                KEEPFILTERS ( fVendas[Data_Prevista_Embarque] < Corte ),
+                REMOVEFILTERS ( dCalendario )
+            )
+
+    MEASURE '_Medidas'[Booking USD] =
+        // pedidos confirmados, pela data do pedido
+        CALCULATE (
+            SUM ( fVendas[Valor_USD] ),
+            USERELATIONSHIP ( fVendas[Data_Pedido], dCalendario[Data] ),
+            KEEPFILTERS ( fVendas[Status] IN { "Confirmado", "Em Produção", "Embarcado", "Liquidado" } )
+        )
+
+    MEASURE '_Medidas'[Book-to-Bill] =
+        DIVIDE ( [Booking USD], [Receita USD] )
+
+    MEASURE '_Medidas'[Taxa de Conversão %] =
+        VAR Ganhos =
+            CALCULATE (
+                DISTINCTCOUNT ( fVendas[ID_Pedido] ),
+                USERELATIONSHIP ( fVendas[Data_Pedido], dCalendario[Data] ),
+                KEEPFILTERS ( fVendas[Status] IN { "Confirmado", "Em Produção", "Embarcado", "Liquidado", "Cancelado" } )
+            )
+        VAR Perdidos =
+            CALCULATE (
+                DISTINCTCOUNT ( fVendas[ID_Pedido] ),
+                USERELATIONSHIP ( fVendas[Data_Pedido], dCalendario[Data] ),
+                KEEPFILTERS ( fVendas[Status] = "Perdido" )
+            )
+        RETURN DIVIDE ( Ganhos, Ganhos + Perdidos )
+
+    MEASURE '_Medidas'[Forecast Ano USD] =
+        // realizado no ano + carteira prevista no ano + pipeline ponderado com fechamento no ano
+        VAR Ano = YEAR ( [Data de Corte] )
+        RETURN
+            CALCULATE (
+                [Receita USD] + [Carteira USD] + [Pipeline Ponderado USD],
+                REMOVEFILTERS ( dCalendario ),
+                dCalendario[Ano] = Ano
+            )
+
+    MEASURE '_Medidas'[Forecast vs Meta Ano %] =
+        VAR Ano = YEAR ( [Data de Corte] )
+        RETURN DIVIDE ( [Forecast Ano USD], CALCULATE ( [Meta USD], REMOVEFILTERS ( dCalendario ), dCalendario[Ano] = Ano ) )
+
+    // ------------------------------------------------------------ 06 Clientes
+    MEASURE '_Medidas'[Clientes Ativos] =
+        CALCULATE ( DISTINCTCOUNT ( fVendas[ID_Cliente] ), KEEPFILTERS ( fVendas[Eh_Receita] = TRUE () ) )
+
+    MEASURE '_Medidas'[Clientes Novos] =
+        VAR Ini = MIN ( dCalendario[Data] )
+        VAR Fim = MAX ( dCalendario[Data] )
+        VAR ComCompra =
+            CALCULATETABLE ( VALUES ( fVendas[ID_Cliente] ), KEEPFILTERS ( fVendas[Eh_Receita] = TRUE () ) )
+        RETURN
+            COUNTROWS (
+                FILTER (
+                    ComCompra,
+                    VAR Primeira =
+                        CALCULATE (
+                            MIN ( fVendas[Data_Embarque] ),
+                            REMOVEFILTERS ( dCalendario ),
+                            fVendas[Eh_Receita] = TRUE ()
+                        )
+                    RETURN Primeira >= Ini && Primeira <= Fim
+                )
+            )
+
+    MEASURE '_Medidas'[Clientes em Risco] =
+        CALCULATE ( COUNTROWS ( dCliente ), dCliente[Situacao_Comercial] = "Em risco" )
+
+    MEASURE '_Medidas'[Receita por Cliente Ativo USD] =
+        DIVIDE ( [Receita USD], [Clientes Ativos] )
+
+    MEASURE '_Medidas'[Concentração Top 10 %] =
+        VAR Top10 = TOPN ( 10, VALUES ( dCliente[ID_Cliente] ), [Receita USD] )
+        RETURN DIVIDE ( SUMX ( Top10, [Receita USD] ), [Receita USD] )
+
+    MEASURE '_Medidas'[Ranking Cliente] =
+        IF (
+            ISINSCOPE ( dCliente[Nome_Fantasia] ) && NOT ISBLANK ( [Receita USD] ),
+            RANKX ( ALLSELECTED ( dCliente[Nome_Fantasia] ), [Receita USD], , DESC, DENSE )
+        )
+
+    MEASURE '_Medidas'[Participação na Receita %] =
+        DIVIDE ( [Receita USD], CALCULATE ( [Receita USD], ALLSELECTED ( dCliente ) ) )
+
+    // ------------------------------------------------------------ 07 Logística
+    MEASURE '_Medidas'[Embarques] =
+        COUNTROWS ( fEmbarques )
+
+    MEASURE '_Medidas'[Embarques no Prazo] =
+        CALCULATE ( [Embarques], KEEPFILTERS ( fEmbarques[No_Prazo] = TRUE () ) )
+
+    MEASURE '_Medidas'[OTD %] =
+        DIVIDE ( [Embarques no Prazo], [Embarques] )
+
+    MEASURE '_Medidas'[Lead Time Médio (dias)] =
+        AVERAGE ( fEmbarques[Lead_Time_Dias] )
+
+    MEASURE '_Medidas'[Atraso Médio (dias)] =
+        CALCULATE ( AVERAGE ( fEmbarques[Atraso_Dias] ), KEEPFILTERS ( fEmbarques[Atraso_Dias] > 0 ) )
+
+    MEASURE '_Medidas'[Transit Time Médio (dias)] =
+        AVERAGE ( fEmbarques[Transit_Time_Dias] )
+
+    MEASURE '_Medidas'[Volume Embarcado t] =
+        DIVIDE ( SUM ( fEmbarques[Peso_Liquido_kg] ), 1000 )
+
+    MEASURE '_Medidas'[Frete e Seguro USD] =
+        SUM ( fEmbarques[Frete_Seguro_USD] )
+
+    MEASURE '_Medidas'[Frete % Invoice] =
+        DIVIDE ( [Frete e Seguro USD], SUM ( fEmbarques[Valor_Invoice_USD] ) )
+
+    // ------------------------------------------------------------ 08 Financeiro
+    MEASURE '_Medidas'[Faturado USD] =
+        SUM ( fEmbarques[Valor_Invoice_USD] )
+
+    MEASURE '_Medidas'[Contas a Receber USD] =
+        CALCULATE ( SUM ( fContasReceber[Saldo_Aberto_USD] ), REMOVEFILTERS ( dCalendario ) )
+
+    MEASURE '_Medidas'[Vencido USD] =
+        CALCULATE (
+            SUM ( fContasReceber[Saldo_Aberto_USD] ),
+            REMOVEFILTERS ( dCalendario ),
+            KEEPFILTERS ( fContasReceber[Situacao] = "Vencida" )
+        )
+
+    MEASURE '_Medidas'[% Vencido] =
+        DIVIDE ( [Vencido USD], [Contas a Receber USD] )
+
+    MEASURE '_Medidas'[DSO (dias)] =
+        // saldo em aberto / faturamento dos últimos 90 dias x 90
+        VAR Corte = [Data de Corte]
+        VAR Faturado90 =
+            CALCULATE ( [Faturado USD], DATESINPERIOD ( dCalendario[Data], Corte, -90, DAY ) )
+        RETURN DIVIDE ( [Contas a Receber USD], Faturado90 ) * 90
+
+    MEASURE '_Medidas'[Prazo Médio de Recebimento (dias)] =
+        AVERAGE ( fContasReceber[Dias_Para_Receber] )
+
+    MEASURE '_Medidas'[Atraso Médio de Pagamento (dias)] =
+        CALCULATE (
+            AVERAGE ( fContasReceber[Atraso_Pagamento_Dias] ),
+            KEEPFILTERS ( fContasReceber[Atraso_Pagamento_Dias] > 0 )
+        )
+
+    MEASURE '_Medidas'[Recebido USD] =
+        SUM ( fContasReceber[Valor_Recebido_USD] )
+
+    MEASURE '_Medidas'[Resultado Cambial BRL] =
+        SUM ( fContasReceber[Resultado_Cambial_BRL] )
+
+    // ------------------------------------------------------------ 09 Governança
+    MEASURE '_Medidas'[Ocorrências de Qualidade] =
+        COUNTROWS ( fOcorrenciasQualidade ) + 0
+
+    MEASURE '_Medidas'[Regras Avaliadas] =
+        COUNTROWS ( dRegrasQualidade )
+
+    MEASURE '_Medidas'[Regras com Falha] =
+        COUNTROWS ( FILTER ( dRegrasQualidade, CALCULATE ( COUNTROWS ( fOcorrenciasQualidade ) ) > 0 ) ) + 0
+
+    MEASURE '_Medidas'[Índice de Conformidade %] =
+        DIVIDE ( [Regras Avaliadas] - [Regras com Falha], [Regras Avaliadas] )
+
+    MEASURE '_Medidas'[Situação da Regra] =
+        IF ( [Ocorrências de Qualidade] > 0, "✖ Corrigir", "✔ OK" )
+
+    MEASURE '_Medidas'[Alterações Registradas] =
+        COUNTROWS ( fAuditoria )
+
+    MEASURE '_Medidas'[Alterações (30 dias)] =
+        CALCULATE (
+            [Alterações Registradas],
+            DATESINPERIOD ( dCalendario[Data], [Data de Corte], -30, DAY )
+        )
+
+    MEASURE '_Medidas'[Reprogramações de Embarque] =
+        CALCULATE ( [Alterações Registradas], KEEPFILTERS ( fAuditoria[Campo] = "Data_Prevista_Embarque" ) )
+
+    MEASURE '_Medidas'[Usuários Ativos] =
+        CALCULATE ( DISTINCTCOUNT ( fAuditoria[Usuario] ), KEEPFILTERS ( fAuditoria[Usuario] <> "(snapshot)" ) )
+
+    MEASURE '_Medidas'[Último Snapshot] =
+        CALCULATE ( MAX ( fHistoricoPedidos[Data_Snapshot] ), REMOVEFILTERS ( dCalendario ) )
+
+    MEASURE '_Medidas'[Carteira no Snapshot USD] =
+        // use com dCalendario[Data] no eixo: valor da carteira em cada fotografia
+        CALCULATE ( SUM ( fHistoricoPedidos[Valor_USD] ), KEEPFILTERS ( fHistoricoPedidos[Grupo_Status] = "Carteira" ) )
+
+    MEASURE '_Medidas'[Pipeline Ponderado no Snapshot USD] =
+        CALCULATE ( SUM ( fHistoricoPedidos[Valor_Ponderado_USD] ), KEEPFILTERS ( fHistoricoPedidos[Grupo_Status] = "Pipeline" ) )
+
+// ------------------------------------------------------------ teste rápido
+EVALUATE
+ROW (
+    "Data de Corte", [Data de Corte],
+    "Receita USD YTD", [Receita USD YTD],
+    "Var % YTD", [Var % YTD],
+    "Atingimento (ano)", CALCULATE ( [Atingimento Meta %], dCalendario[Ano] = YEAR ( [Data de Corte] ) ),
+    "Carteira USD Posição", [Carteira USD Posição],
+    "Pipeline Ponderado USD Posição", [Pipeline Ponderado USD Posição],
+    "OTD %", [OTD %],
+    "Contas a Receber USD", [Contas a Receber USD],
+    "Regras com Falha", [Regras com Falha]
+)

@@ -1,0 +1,20 @@
+// =====================================================================================
+// Segurança em nível de linha (RLS) — Modelagem › Gerenciar funções
+// -------------------------------------------------------------------------------------
+// Função "Account Manager": cada AM vê apenas as próprias contas e pedidos.
+//   Tabela dAccountManager, filtro DAX:
+[Email] = LOWER ( USERPRINCIPALNAME () )
+
+//   Tabela dCliente, filtro DAX (impede ver contas de outros AMs nos segmentadores):
+[ID_AM]
+    IN CALCULATETABLE (
+        VALUES ( dAccountManager[ID_AM] ),
+        dAccountManager[Email] = LOWER ( USERPRINCIPALNAME () )
+    )
+
+// Função "Gestão": sem filtro (diretoria, controladoria, comex).
+// Função "Auditoria": sem filtro de linhas; publicar somente a página Governança no app.
+//
+// Teste no Desktop: Modelagem › Exibir como › "Account Manager" + "Outro usuário"
+// (ex.: marina.coutinho@exportintel.example).
+// =====================================================================================

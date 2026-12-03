@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Export Intelligence · Account Sales</title>
+<style>
+:root {
+  color-scheme: light;
+  --plane: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+  --ring: rgba(11,11,11,0.10); --wash: rgba(37,125,224,0.07); --brand: #1b3a5c;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --muted-series: #b4b4b4;
+  --o1: #84b9f3; --o2: #519ced; --o3: #257de0; --o4: #1b64be; --o5: #0f4a96;
+  --track: #cce3fd;
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+  --up: #006c10; --down: #c8322f;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --plane: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c; --grid: #303030; --axis: #474747;
+  --ring: rgba(255,255,255,0.10); --wash: rgba(51,140,237,0.12); --brand: #9dc8f7;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+  --muted-series: #5c5c5c;
+  --o1: #9dc8f7; --o2: #6aabf1; --o3: #338ced; --o4: #2370cd; --o5: #1757ac;
+  --track: #0e3d7e;
+  --up: #53c556; --down: #eb6263;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--plane); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+button, select { font: inherit; color: inherit; }
+.topo { display: flex; align-items: center; gap: 16px; padding: 16px 24px 12px; flex-wrap: wrap; }
+.marca { display: flex; flex-direction: column; }
+.marca h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+.marca h1 span { color: var(--ink-2); font-weight: 500; }
+.marca p { margin: 2px 0 0; color: var(--ink-2); font-size: 12.5px; }
+.topo .dir { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.selo { border: 1px solid var(--ring); background: var(--surface); border-radius: 999px; padding: 4px 10px;
+  font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.selo b { color: var(--ink); font-weight: 600; }
+.btn { border: 1px solid var(--ring); background: var(--surface); border-radius: 8px; padding: 5px 10px; cursor: pointer; font-size: 12.5px; }
+.btn:hover { background: var(--wash); }
+.btn:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+nav.abas { display: flex; gap: 2px; padding: 0 24px; border-bottom: 1px solid var(--grid); overflow-x: auto; }
+nav.abas button { border: 0; background: none; padding: 10px 14px; cursor: pointer; color: var(--ink-2);
+  border-bottom: 2px solid transparent; white-space: nowrap; font-weight: 500; }
+nav.abas button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--s1); }
+nav.abas button:hover { color: var(--ink); }
+.filtros { display: flex; gap: 12px; padding: 12px 24px; flex-wrap: wrap; align-items: end; }
+.filtros label { display: flex; flex-direction: column; font-size: 11.5px; color: var(--ink-2); gap: 3px; }
+.filtros select { min-width: 150px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--ring); background: var(--surface); }
+.filtros .aviso { font-size: 12px; color: var(--ink-2); align-self: center; }
+main { padding: 4px 24px 32px; display: grid; gap: 16px; grid-template-columns: repeat(12, 1fr); }
+.card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 16px; min-width: 0; }
+.card h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.card .sub { margin: 2px 0 12px; color: var(--ink-2); font-size: 12px; }
+.card-cab { display: flex; gap: 12px; align-items: start; }
+.card-cab .btn { margin-left: auto; font-size: 11.5px; padding: 3px 8px; }
+.c12 { grid-column: span 12; } .c8 { grid-column: span 8; } .c7 { grid-column: span 7; } .c6 { grid-column: span 6; }
+.c5 { grid-column: span 5; } .c4 { grid-column: span 4; }
+@media (max-width: 1100px) { .c8, .c7, .c6, .c5, .c4 { grid-column: span 12; } }
+.tiles { grid-column: span 12; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.tile { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 14px 16px; }
+.tile .rot { color: var(--ink-2); font-size: 12.5px; }
+.tile .val { font-size: 24px; font-weight: 600; margin-top: 4px; letter-spacing: -0.01em; }
+.tile .nota { color: var(--ink-2); font-size: 12px; margin-top: 2px; }
+.delta { font-size: 12.5px; font-weight: 600; margin-top: 4px; }
+.delta.up { color: var(--up); } .delta.down { color: var(--down); } .delta.neutro { color: var(--ink-2); font-weight: 500; }
+.hero { grid-column: span 4; display: flex; flex-direction: column; }
+.hero .meter { margin-top: auto; padding-top: 18px; }
+@media (max-width: 1100px) { .hero { grid-column: span 12; } }
+.hero .valor { font-size: 52px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.05; margin: 28px 0 8px; }
+.meter { margin-top: 14px; }
+.meter .trilho { height: 8px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.meter .preench { height: 100%; border-radius: 999px; background: var(--s1); }
+.meter .preench.alerta { background: var(--warning); } .meter .preench.critico { background: var(--critical); }
+.meter .leg { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-2); margin-top: 6px; }
+.legenda { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); margin: -4px 0 8px; }
+.legenda i { display: inline-block; width: 14px; height: 2px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.legenda i.ret { width: 10px; height: 10px; border-radius: 2px; }
+svg text { fill: var(--ink-2); font-size: 11px; }
+svg .eixo { stroke: var(--axis); } svg .grade { stroke: var(--grid); }
+.barras { display: grid; gap: 6px; }
+.barra-l { display: grid; grid-template-columns: minmax(90px, 34%) 1fr; gap: 10px; align-items: center; font-size: 12.5px; }
+.barra-l .nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.barra-l .area { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.barra-l .b { height: 14px; border-radius: 0 4px 4px 0; background: var(--s1); min-width: 2px; }
+.barra-l .v { color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 12px; }
+.barra-l:hover .b, .barra-l:focus .b { filter: brightness(1.12); }
+.bullet .area { position: relative; height: 22px; }
+.bullet .b { position: absolute; left: 0; top: 4px; }
+.bullet .tick { position: absolute; top: 0; width: 2px; height: 22px; background: var(--ink); border-radius: 1px; }
+.bullet .v { position: absolute; top: 3px; }
+.colunas { display: flex; align-items: flex-end; gap: 2px; height: 210px; padding-top: 20px; border-bottom: 1px solid var(--axis); }
+.col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+.col .b { width: min(24px, 70%); border-radius: 4px 4px 0 0; min-height: 2px; }
+.col .v { font-size: 11.5px; color: var(--ink); margin-bottom: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.col:hover .b, .col:focus .b { filter: brightness(1.12); }
+.col-rotulos { display: flex; gap: 2px; margin-top: 6px; }
+.col-rotulos span { flex: 1; text-align: center; font-size: 11.5px; color: var(--ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.segm { display: flex; gap: 2px; height: 28px; margin: 4px 0 10px; }
+.segm div { border-radius: 4px; display: flex; align-items: center; padding-left: 8px; color: #fff; font-size: 12px;
+  font-weight: 600; white-space: nowrap; overflow: hidden; min-width: 0; }
+.segm div.escuro { color: #0b0b0b; }
+table.dados { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.dados th { text-align: left; color: var(--ink-2); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--axis);
+  white-space: nowrap; cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--surface); }
+table.dados th.num, table.dados td.num { text-align: right; }
+table.dados td { padding: 6px 8px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.dados tr:hover td { background: var(--wash); }
+.rolagem { max-height: 420px; overflow: auto; }
+.st { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
+.st .ic { width: 16px; height: 16px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10px; color: #fff; }
+.st.ok .ic { background: var(--good); } .st.erro .ic { background: var(--critical); } .st.alerta .ic { background: var(--warning); color: #0b0b0b; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; border: 1px solid var(--ring); color: var(--ink-2); white-space: nowrap; }
+#tooltip { position: fixed; pointer-events: none; z-index: 10; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--ring); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+  opacity: 0; transition: opacity .08s; min-width: 140px; }
+#tooltip .t { color: var(--ink-2); margin-bottom: 4px; }
+#tooltip .l { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+#tooltip .l b { font-weight: 650; font-variant-numeric: tabular-nums; }
+#tooltip .l span { color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
+#tooltip .l span i { width: 12px; height: 2px; border-radius: 2px; display: inline-block; }
+footer { padding: 0 24px 24px; color: var(--ink-2); font-size: 12px; }
+.vazio { color: var(--ink-2); padding: 24px 0; text-align: center; }
+.oculto { display: none !important; }
+.nota-rodape { font-size: 11.5px; color: var(--ink-2); margin-top: 8px; }
+</style>
+</head>
+<body>
+<header class="topo">
+  <div class="marca">
+    <h1>Export Intelligence <span>· Account Sales</span></h1>
+    <p>Gestão de exportações — Excel (operação) · Power Query (tratamento) · Power BI (inteligência)</p>
+  </div>
+  <div class="dir">
+    <span class="selo">Dados até <b id="selo-corte"></b></span>
+    <span class="selo">Fonte <b id="selo-fonte"></b></span>
+    <button class="btn" id="btn-tema" type="button" aria-label="Alternar tema claro/escuro">◐ Tema</button>
+  </div>
+</header>
+<nav class="abas" role="tablist" aria-label="Páginas do painel"></nav>
+<section class="filtros" aria-label="Filtros (valem para todas as visualizações da página)">
+  <label>Período<select id="f-periodo"></select></label>
+  <label>Região<select id="f-regiao"></select></label>
+  <label>Account Manager<select id="f-am"></select></label>
+  <label>Família de produto<select id="f-familia"></select></label>
+  <label>Moeda<select id="f-moeda"><option value="USD">USD (US$)</option><option value="BRL">BRL (R$)</option></select></label>
+  <button class="btn" id="btn-limpar" type="button">Limpar filtros</button>
+  <span class="aviso" id="aviso-filtro"></span>
+</section>
+<main id="pagina" aria-live="polite"></main>
+<footer id="rodape"></footer>
+<div id="tooltip" role="tooltip"></div>
+<script id="dados" type="application/json">/*__DADOS__*/{}</script>
+<script>
+"use strict";
+// =====================================================================================
+// Dados (gerados por scripts/build_dashboard.py com as mesmas regras do Power Query)
+// =====================================================================================
+const RAW = JSON.parse(document.getElementById("dados").textContent);
+const linhas = (t) => t.r.map((r) => Object.fromEntries(t.c.map((c, i) => [c, r[i]])));
+const DB = {
+  clientes: linhas(RAW.clientes), vendas: linhas(RAW.vendas), embarques: linhas(RAW.embarques),
+  receber: linhas(RAW.receber), snapshots: linhas(RAW.snapshots), auditoria: linhas(RAW.auditoria),
+  qualidade: RAW.qualidade,
+  metas: RAW.metas.map(([ano, mes, am, usd]) => ({ ano, mes, am, usd })),
+};
+const CLI = new Map(DB.clientes.map((c) => [c.id, c]));
+const PROD = new Map(RAW.produtos.map((p) => [p[0], { sku: p[0], desc: p[1], familia: p[2], linha: p[3] }]));
+const AMS = new Map(RAW.am.map((a) => [a[0], { id: a[0], nome: a[1], regiao: a[2] }]));
+const CAMBIO = new Map(RAW.cambio.filter((c) => c[1] === "USD").map((c) => [c[0], c[2]]));
+const CORTE = RAW.meta.corte;
+const INICIO_DADOS = RAW.meta.inicio;
+const FAMILIAS = [...new Set(RAW.produtos.map((p) => p[2]))];
+const REGIOES = [...new Set(DB.clientes.map((c) => c.regiao))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+
+// =====================================================================================
+// Estado e formatação
+// =====================================================================================
+const estado = { pagina: "executiva", periodo: "ytd", regiao: "", am: "", familia: "", moeda: "USD" };
+const nf0 = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const pct = (v, d = 1) => (v == null || !isFinite(v) ? "—" : new Intl.NumberFormat("pt-BR", { style: "percent", minimumFractionDigits: d, maximumFractionDigits: d }).format(v));
+function compacto(v) {
+  if (v == null || !isFinite(v)) return "—";
+  const a = Math.abs(v);
+  if (a >= 1e9) return nf1.format(v / 1e9) + " bi";
+  if (a >= 1e6) return nf1.format(v / 1e6) + " mi";
+  if (a >= 1e4) return nf0.format(v / 1e3) + " mil";
+  return nf0.format(v);
+}
+const simbolo = (m = estado.moeda) => (m === "BRL" ? "R$" : "US$");
+const din = (v, m = estado.moeda) => (v == null || !isFinite(v) ? "—" : `${simbolo(m)} ${compacto(v)}`);
+const usd = (v) => din(v, "USD");
+const dinCheio = (v, m = estado.moeda) => (v == null ? "—" : `${simbolo(m)} ${nf0.format(v)}`);
+const dataBR = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : "—");
+const dias = (v) => (v == null || !isFinite(v) ? "—" : `${nf1.format(v)} dias`);
+const soma = (arr, f) => arr.reduce((s, x) => s + (f(x) || 0), 0);
+const media = (arr) => (arr.length ? arr.reduce((s, x) => s + x, 0) / arr.length : null);
+const addDias = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const addAnos = (iso, n) => `${+iso.slice(0, 4) + n}${iso.slice(4)}`;
+const el = (tag, attrs = {}, ...filhos) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v;
+    else if (k === "style") e.setAttribute("style", v); else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  for (const f of filhos.flat()) if (f != null) e.append(f.nodeType ? f : document.createTextNode(String(f)));
+  return e;
+};
+const SVGNS = "http://www.w3.org/2000/svg";
+const s = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+const cor = (nome) => getComputedStyle(document.documentElement).getPropertyValue(nome).trim();
+
+// =====================================================================================
+// Período e filtros
+// =====================================================================================
+function periodo() {
+  const ano = +CORTE.slice(0, 4);
+  let p;
+  if (estado.periodo === "ytd") p = { ini: `${ano}-01-01`, fim: CORTE, rotulo: `${ano} até ${dataBR(CORTE)}`, ano };
+  else if (estado.periodo === "anterior") p = { ini: `${ano - 1}-01-01`, fim: `${ano - 1}-12-31`, rotulo: `${ano - 1} (ano completo)`, ano: ano - 1 };
+  else p = { ini: addDias(addAnos(CORTE, -1), 1), fim: CORTE, rotulo: `Últimos 12 meses até ${dataBR(CORTE)}`, ano: null };
+  p.cIni = addAnos(p.ini, -1); p.cFim = addAnos(p.fim, -1);
+  p.comparavel = p.cIni >= INICIO_DADOS;
+  p.rotComp = estado.periodo === "l12m" ? "12 meses anteriores" : `mesmo período de ${+p.ini.slice(0, 4) - 1}`;
+  return p;
+}
+const dentro = (d, ini, fim) => d != null && d >= ini && d <= fim;
+// último mês completo até a data (mês corrente parcial fica fora das séries mensais)
+function ultimoMesCompleto(fim) {
+  const d = new Date(fim + "T00:00:00Z"), amanha = new Date(d); amanha.setUTCDate(d.getUTCDate() + 1);
+  if (amanha.getUTCDate() === 1) return fim.slice(0, 7);
+  d.setUTCDate(0); return d.toISOString().slice(0, 7);
+}
+function mesesAte(ultimo, n) {
+  const out = [], base = new Date(Date.UTC(+ultimo.slice(0, 4), +ultimo.slice(5, 7) - 1, 1));
+  for (let i = n - 1; i >= 0; i--) { const d = new Date(base); d.setUTCMonth(d.getUTCMonth() - i); out.push(d.toISOString().slice(0, 7)); }
+  return out;
+}
+const PARCIAL = ultimoMesCompleto(CORTE) !== CORTE.slice(0, 7);
+const okCli = (id) => { if (!estado.regiao) return true; const c = CLI.get(id); return c && c.regiao === estado.regiao; };
+const okAM = (am) => !estado.am || am === estado.am;
+const okFam = (sku) => !estado.familia || (PROD.get(sku) || {}).familia === estado.familia;
+const vendasF = () => DB.vendas.filter((v) => okCli(v.cli) && okAM(v.am) && okFam(v.sku));
+const valor = (v) => (estado.moeda === "BRL" ? v.brl : v.usd);
+const receitaDe = (vs, ini, fim) => vs.filter((v) => v.rec && dentro(v.dref, ini, fim));
+function amsFiltrados() {
+  return [...AMS.values()].filter((a) => okAM(a.id) && (!estado.regiao || a.regiao === estado.regiao)).map((a) => a.id);
+}
+function metaPeriodo(ini, fim, moeda = estado.moeda) {
+  if (estado.familia) return null; // metas não existem por família (igual ao DAX)
+  const ams = new Set(amsFiltrados());
+  let total = 0;
+  for (const m of DB.metas) {
+    if (!ams.has(m.am)) continue;
+    const mIni = `${m.ano}-${String(m.mes).padStart(2, "0")}-01`;
+    const ultimo = new Date(Date.UTC(m.ano, m.mes, 0)).getUTCDate();
+    const mFim = `${mIni.slice(0, 8)}${String(ultimo).padStart(2, "0")}`;
+    if (mFim < ini || mIni > fim) continue;
+    const a = mIni < ini ? ini : mIni, b = mFim > fim ? fim : mFim;
+    const fracao = (Date.parse(b) - Date.parse(a)) / 864e5 + 1;
+    const taxa = moeda === "BRL" ? CAMBIO.get(mIni.slice(0, 7)) || 0 : 1;
+    total += (m.usd * fracao) / ultimo * taxa;
+  }
+  return total;
+}
+
+// =====================================================================================
+// Componentes: tooltip, cartões, tiles, tabelas
+// =====================================================================================
+const tip = document.getElementById("tooltip");
+function mostrarTip(ev, titulo, linhasTip) {
+  tip.replaceChildren(el("div", { class: "t", text: titulo }),
+    ...linhasTip.map(([nome, val, c]) => el("div", { class: "l" },
+      el("span", {}, c ? el("i", { style: `background:${c}` }) : null, nome), el("b", { text: val }))));
+  tip.style.opacity = 1;
+  const r = tip.getBoundingClientRect();
+  let x = ev.clientX + 14, y = ev.clientY + 14;
+  if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - 14;
+  if (y + r.height > innerHeight - 8) y = ev.clientY - r.height - 14;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+function tipDoElemento(alvo, titulo, linhasTip) {
+  const r = alvo.getBoundingClientRect();
+  mostrarTip({ clientX: r.left + r.width / 2, clientY: r.top }, titulo, linhasTip);
+}
+const esconderTip = () => (tip.style.opacity = 0);
+function interativo(no, titulo, linhasTip) {
+  no.tabIndex = 0;
+  no.addEventListener("pointermove", (e) => mostrarTip(e, titulo, linhasTip));
+  no.addEventListener("pointerleave", esconderTip);
+  no.addEventListener("focus", () => tipDoElemento(no, titulo, linhasTip));
+  no.addEventListener("blur", esconderTip);
+}
+
+function cartao(classe, titulo, sub, tabela) {
+  const corpo = el("div");
+  const vistaTabela = el("div", { class: "rolagem oculto" });
+  const cab = el("div", { class: "card-cab" }, el("div", {}, el("h2", { text: titulo }), sub ? el("p", { class: "sub", text: sub }) : null));
+  if (tabela) {
+    const b = el("button", { class: "btn", type: "button", "aria-pressed": "false" }, "Ver tabela");
+    b.addEventListener("click", () => {
+      const ver = vistaTabela.classList.contains("oculto");
+      if (ver && !vistaTabela.childElementCount) vistaTabela.append(tabelaHTML(...tabela()));
+      vistaTabela.classList.toggle("oculto", !ver); corpo.classList.toggle("oculto", ver);
+      b.textContent = ver ? "Ver gráfico" : "Ver tabela"; b.setAttribute("aria-pressed", String(ver));
+    });
+    cab.append(b);
+  }
+  const c = el("section", { class: `card ${classe}` }, cab, corpo, vistaTabela);
+  return { c, corpo };
+}
+
+function tile({ rot, val, delta, bomSeSobe = true, nota, deltaTexto, pp = false }) {
+  const t = el("div", { class: "tile" }, el("div", { class: "rot", text: rot }), el("div", { class: "val", text: val }));
+  if (delta !== undefined) {
+    if (delta == null || !isFinite(delta)) t.append(el("div", { class: "delta neutro", text: deltaTexto || "sem base de comparação" }));
+    else {
+      const bom = delta >= 0 === bomSeSobe;
+      const mag = pp ? `${nf1.format(Math.abs(delta) * 100)} p.p.` : pct(Math.abs(delta));
+      t.append(el("div", { class: `delta ${bom ? "up" : "down"}` }, `${delta >= 0 ? "▲" : "▼"} ${mag} ${deltaTexto || ""}`));
+    }
+  }
+  if (nota) t.append(el("div", { class: "nota", text: nota }));
+  return t;
+}
+
+function tabelaHTML(colunas, dados) {
+  // colunas: [{t: título, k: chave, f: formatador, num: bool}]
+  let ordem = null, asc = true;
+  const tbody = el("tbody");
+  const desenhar = () => {
+    let ls = dados.slice();
+    if (ordem) ls.sort((a, b) => { const x = a[ordem], y = b[ordem]; const r = x == null ? 1 : y == null ? -1 : x > y ? 1 : x < y ? -1 : 0; return asc ? r : -r; });
+    tbody.replaceChildren(...ls.map((l) => el("tr", {}, ...colunas.map((c) => {
+      const v = c.f ? c.f(l[c.k], l) : l[c.k];
+      return el("td", { class: c.num ? "num" : null }, v && v.nodeType ? v : String(v ?? "—"));
+    }))));
+  };
+  const thead = el("thead", {}, el("tr", {}, ...colunas.map((c) => el("th", {
+    class: c.num ? "num" : null, scope: "col", title: "Ordenar",
+    onclick: () => { asc = ordem === c.k ? !asc : !c.num; ordem = c.k; desenhar(); },
+  }, c.t))));
+  desenhar();
+  return el("table", { class: "dados" }, thead, tbody);
+}
+const vazio = (msg = "Sem dados para os filtros selecionados.") => el("div", { class: "vazio", text: msg });
+const status = (tipo, texto) => el("span", { class: `st ${tipo}` }, el("span", { class: "ic", "aria-hidden": "true", text: tipo === "ok" ? "✓" : tipo === "erro" ? "✕" : "!" }), texto);
+
+// =====================================================================================
+// Gráficos
+// =====================================================================================
+function escalaBonita(max) {
+  if (!(max > 0)) return { max: 1, passo: 0.25 };
+  const bruto = max / 4, mag = Math.pow(10, Math.floor(Math.log10(bruto)));
+  const passo = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((p) => p >= bruto);
+  return { max: passo * Math.ceil(max / passo), passo };
+}
+
+function graficoLinhas(alvo, { rotulos, series, fmt, fmtEixo, altura = 260, referencia, zero = true }) {
+  const largura = Math.max(320, alvo.clientWidth || 600);
+  const maiorRotulo = Math.max(referencia ? referencia.rotulo.length : 0, ...series.map((x) => {
+    const u = x.valores.filter((v) => v != null).pop(); return u == null ? 0 : `${x.nome} · ${fmt(u)}`.length; }));
+  const m = { t: 14, r: Math.min(220, Math.max(60, maiorRotulo * 6.4 + 16)), b: 26, l: 58 };
+  const w = largura - m.l - m.r, h = altura - m.t - m.b;
+  const todos = series.flatMap((x) => x.valores).filter((v) => v != null);
+  if (referencia) todos.push(referencia.valor);
+  if (!todos.length) { alvo.append(vazio()); return; }
+  let min = 0, max, passo;
+  if (zero) ({ max, passo } = escalaBonita(Math.max(...todos)));
+  else {
+    // eixo sem zero (taxas): domínio justo com folga, passos "bonitos"
+    const lo = Math.min(...todos), hi = Math.max(...todos), folga = (hi - lo || hi * 0.1) * 0.25;
+    ({ passo } = escalaBonita(hi - lo + 2 * folga));
+    min = Math.floor((lo - folga) / passo) * passo; max = Math.ceil((hi + folga) / passo) * passo;
+  }
+  const X = (i) => m.l + (rotulos.length === 1 ? w / 2 : (i * w) / (rotulos.length - 1));
+  const Y = (v) => m.t + h - ((v - min) / (max - min)) * h;
+  const svg = s("svg", { width: largura, height: altura, role: "img", "aria-label": series.map((x) => x.nome).join(", ") });
+  for (let v = min; v <= max + 1e-9; v += passo) {
+    svg.append(s("line", { x1: m.l, x2: m.l + w, y1: Y(v), y2: Y(v), class: v === min ? "eixo" : "grade", "stroke-width": 1 }));
+    const t = s("text", { x: m.l - 8, y: Y(v) + 4, "text-anchor": "end", style: "font-variant-numeric:tabular-nums" });
+    t.textContent = (fmtEixo || fmt)(v); svg.append(t);
+  }
+  const salto = Math.ceil(rotulos.length / Math.max(2, Math.floor(w / 46)));
+  rotulos.forEach((r, i) => { if (i % salto) return; const t = s("text", { x: X(i), y: altura - 6, "text-anchor": "middle" }); t.textContent = r; svg.append(t); });
+  if (referencia) {
+    svg.append(s("line", { x1: m.l, x2: m.l + w, y1: Y(referencia.valor), y2: Y(referencia.valor), stroke: cor("--ink-2"), "stroke-width": 1 }));
+    const t = s("text", { x: m.l + w + 8, y: Y(referencia.valor) + 4 }); t.textContent = referencia.rotulo; svg.append(t);
+  }
+  const fins = [];
+  series.forEach((sr) => {
+    let d = "", aberto = false;
+    sr.valores.forEach((v, i) => { if (v == null) { aberto = false; return; } d += `${aberto ? "L" : "M"}${X(i)},${Y(v)}`; aberto = true; });
+    svg.append(s("path", { d, fill: "none", stroke: sr.cor, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    const ult = sr.valores.map((v, i) => [v, i]).filter(([v]) => v != null).pop();
+    if (ult) {
+      svg.append(s("circle", { cx: X(ult[1]), cy: Y(ult[0]), r: 4, fill: sr.cor, stroke: cor("--surface"), "stroke-width": 2 }));
+      fins.push({ y: Y(ult[0]), x: X(ult[1]), texto: `${sr.nome} · ${fmt(ult[0])}`, prioridade: sr.prioridade || 0 });
+    }
+  });
+  // rótulos diretos no fim das linhas; colisão -> mantém só o de maior prioridade (legenda + tooltip cobrem o resto)
+  fins.sort((a, b) => b.prioridade - a.prioridade).forEach((f, i, arr) => {
+    if (arr.slice(0, i).some((o) => !o.oculto && Math.abs(o.y - f.y) < 14 && Math.abs(o.x - f.x) < 100)) { f.oculto = true; return; }
+    const t = s("text", { x: f.x + 8, y: f.y + 4, style: `fill:${cor("--ink")};font-size:11.5px` }); t.textContent = f.texto; svg.append(t);
+  });
+  // camada de hover: mira vertical + tooltip com todas as séries
+  const mira = s("line", { y1: m.t, y2: m.t + h, stroke: cor("--axis"), "stroke-width": 1, visibility: "hidden" });
+  const pontos = series.map((sr) => { const c = s("circle", { r: 4, fill: sr.cor, stroke: cor("--surface"), "stroke-width": 2, visibility: "hidden" }); svg.append(c); return c; });
+  svg.append(mira);
+  const capa = s("rect", { x: m.l - 10, y: m.t, width: w + 20, height: h, fill: "transparent", tabindex: 0, "aria-label": "Use as setas para percorrer os pontos" });
+  let atual = -1;
+  const marcar = (i, ev) => {
+    atual = Math.max(0, Math.min(rotulos.length - 1, i));
+    mira.setAttribute("x1", X(atual)); mira.setAttribute("x2", X(atual)); mira.setAttribute("visibility", "visible");
+    series.forEach((sr, k) => {
+      const v = sr.valores[atual];
+      pontos[k].setAttribute("visibility", v == null ? "hidden" : "visible");
+      if (v != null) { pontos[k].setAttribute("cx", X(atual)); pontos[k].setAttribute("cy", Y(v)); }
+    });
+    const ls = series.map((sr) => [sr.nome, sr.valores[atual] == null ? "—" : fmt(sr.valores[atual]), sr.cor]);
+    if (ev) mostrarTip(ev, rotulos[atual], ls);
+    else { const r = svg.getBoundingClientRect(); mostrarTip({ clientX: r.left + X(atual), clientY: r.top + m.t + 10 }, rotulos[atual], ls); }
+  };
+  capa.addEventListener("pointermove", (ev) => {
+    const r = svg.getBoundingClientRect();
+    marcar(Math.round(((ev.clientX - r.left - m.l) / w) * (rotulos.length - 1)), ev);
+  });
+  const sair = () => { mira.setAttribute("visibility", "hidden"); pontos.forEach((p) => p.setAttribute("visibility", "hidden")); esconderTip(); };
+  capa.addEventListener("pointerleave", sair);
+  capa.addEventListener("blur", sair);
+  capa.addEventListener("focus", () => marcar(atual < 0 ? rotulos.length - 1 : atual));
+  capa.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight") { marcar(atual + 1); e.preventDefault(); }
+    if (e.key === "ArrowLeft") { marcar(atual - 1); e.preventDefault(); }
+  });
+  svg.append(capa);
+  if (series.length > 1) alvo.append(el("div", { class: "legenda" }, ...series.map((sr) => el("span", {}, el("i", { style: `background:${sr.cor}` }), sr.nome))));
+  alvo.append(svg);
+}
+
+function barrasH(alvo, itens, fmt, { corBarra = "var(--s1)", titulo = "" } = {}) {
+  if (!itens.length) { alvo.append(vazio()); return; }
+  const max = Math.max(...itens.map((i) => i.valor), 0) || 1;
+  alvo.append(el("div", { class: "barras" }, ...itens.map((i) => {
+    const linha = el("div", { class: "barra-l" },
+      el("div", { class: "nome", title: i.rotulo, text: i.rotulo }),
+      el("div", { class: "area" },
+        el("div", { class: "b", style: `width:calc((100% - 96px) * ${Math.max(0, i.valor / max)});background:${i.cor || corBarra}` }),
+        el("span", { class: "v", text: fmt(i.valor) })));
+    interativo(linha, i.rotulo, [[titulo || "Valor", fmt(i.valor)], ...(i.extra || [])]);
+    return linha;
+  })));
+}
+
+function bullet(alvo, itens, fmt) {
+  // barra = realizado; traço = meta (mesma escala)
+  if (!itens.length) { alvo.append(vazio()); return; }
+  const max = Math.max(...itens.flatMap((i) => [i.valor, i.meta || 0])) * 1.18 || 1;
+  alvo.append(el("div", { class: "barras" }, ...itens.map((i) => {
+    const ating = i.meta ? i.valor / i.meta : null;
+    const area = el("div", { class: "area" },
+      el("div", { class: "b", style: `width:${(i.valor / max) * 100}%;background:var(--s1)` }),
+      i.meta ? el("div", { class: "tick", style: `left:calc(${(i.meta / max) * 100}% - 1px)` }) : null,
+      el("span", { class: "v", style: `left:calc(${(Math.max(i.valor, i.meta || 0) / max) * 100}% + 6px)`, text: ating == null ? fmt(i.valor) : pct(ating, 0) }));
+    const linha = el("div", { class: "barra-l bullet" }, el("div", { class: "nome", title: i.rotulo, text: i.rotulo }), area);
+    interativo(linha, i.rotulo, [["Realizado", fmt(i.valor), cor("--s1")], ["Meta", i.meta ? fmt(i.meta) : "—", cor("--ink")], ["Atingimento", pct(ating)]]);
+    return linha;
+  })));
+  alvo.append(el("div", { class: "legenda", style: "margin-top:10px" },
+    el("span", {}, el("i", { class: "ret", style: "background:var(--s1)" }), "Realizado"),
+    el("span", {}, el("i", { style: "background:var(--ink);width:2px;height:12px" }), "Meta do período (pro-rata)")));
+}
+
+function colunas(alvo, itens, fmt, { ordinal = true } = {}) {
+  if (!itens.length) { alvo.append(vazio()); return; }
+  const max = Math.max(...itens.map((i) => i.valor), 0) || 1;
+  const rampa = ["--o1", "--o2", "--o3", "--o4", "--o5"];
+  const area = el("div", { class: "colunas" }, ...itens.map((i, k) => {
+    const c = el("div", { class: "col" },
+      el("div", { class: "v", text: i.rotuloValor || fmt(i.valor) }),
+      el("div", { class: "b", style: `height:${(i.valor / max) * 82}%;background:${i.cor || (ordinal ? `var(${rampa[Math.round((k * (rampa.length - 1)) / Math.max(1, itens.length - 1))]})` : "var(--s1)")}` }));
+    interativo(c, i.rotulo, [["Valor", fmt(i.valor)], ...(i.extra || [])]);
+    return c;
+  }));
+  alvo.append(area, el("div", { class: "col-rotulos" }, ...itens.map((i) => el("span", { title: i.rotulo, text: i.rotulo }))));
+}
+
+function segmentada(alvo, partes, fmt) {
+  const total = soma(partes, (p) => p.valor);
+  if (!(total > 0)) { alvo.append(vazio()); return; }
+  const barra = el("div", { class: "segm", role: "img", "aria-label": partes.map((p) => `${p.rotulo} ${pct(p.valor / total, 0)}`).join(", ") });
+  partes.filter((p) => p.valor > 0).forEach((p) => {
+    const d = el("div", { class: p.escuro ? "escuro" : null, style: `flex:${p.valor} 1 0;background:${p.cor}` }, pct(p.valor / total, 0));
+    interativo(d, p.rotulo, [["Valor", fmt(p.valor)], ["Participação", pct(p.valor / total)]]);
+    barra.append(d);
+  });
+  alvo.append(barra, el("div", { class: "legenda" }, ...partes.map((p) => el("span", {}, el("i", { class: "ret", style: `background:${p.cor}` }), p.rotulo))));
+  requestAnimationFrame(() => barra.querySelectorAll("div").forEach((d) => { if (d.scrollWidth > d.clientWidth) d.textContent = ""; }));
+}
+const CATEG = ["--s1", "--s2", "--s3", "--s4", "--s5", "--s6", "--s7", "--s8"];
+const ESCURO_NO_CLARO = new Set(["--s4"]);
+const corFamilia = (f) => `var(${CATEG[FAMILIAS.indexOf(f) % 8]})`;
+
+// =====================================================================================
+// Páginas
+// =====================================================================================
+function serieMensal(vs, ano, f) {
+  const out = Array(12).fill(null);
+  for (const v of vs) { if (+v.dref.slice(0, 4) !== ano) continue; const m = +v.dref.slice(5, 7) - 1; out[m] = (out[m] || 0) + f(v); }
+  return out;
+}
+function agrupar(arr, chave, f) {
+  const m = new Map();
+  for (const x of arr) { const k = chave(x); m.set(k, (m.get(k) || 0) + (f(x) || 0)); }
+  return [...m.entries()].map(([k, v]) => ({ k, v }));
+}
+
+const PAGINAS = {
+  executiva: { titulo: "Visão executiva", render: paginaExecutiva },
+  clientes: { titulo: "Clientes & mercados", render: paginaClientes },
+  pipeline: { titulo: "Pipeline & metas", render: paginaPipeline },
+  logistica: { titulo: "Operação logística", render: paginaLogistica },
+  financeiro: { titulo: "Financeiro & câmbio", render: paginaFinanceiro },
+  governanca: { titulo: "Governança de dados", render: paginaGovernanca },
+};
+
+function paginaExecutiva(main) {
+  const p = periodo(), vs = vendasF();
+  const atual = receitaDe(vs, p.ini, p.fim), comp = receitaDe(vs, p.cIni, p.cFim);
+  const receita = soma(atual, valor), receitaC = soma(comp, valor);
+  const delta = p.comparavel && receitaC ? receita / receitaC - 1 : null;
+  const meta = metaPeriodo(p.ini, p.fim);
+  const ating = meta ? receita / meta : null;
+  const kg = soma(atual, (v) => v.kg), kgC = soma(comp, (v) => v.kg);
+  const pedidos = new Set(atual.map((v) => v.ped)).size, pedidosC = new Set(comp.map((v) => v.ped)).size;
+  const usdAtual = soma(atual, (v) => v.usd), custo = soma(atual, (v) => v.custo);
+  const margem = usdAtual ? (usdAtual - custo) / usdAtual : null;
+  const usdC = soma(comp, (v) => v.usd), margemC = usdC ? (usdC - soma(comp, (v) => v.custo)) / usdC : null;
+  const precoKg = kg ? receita / kg : null, precoKgC = kgC ? receitaC / kgC : null;
+  const varr = (a, b) => (p.comparavel && b ? a / b - 1 : null);
+
+  // herói
+  const hero = el("section", { class: "card hero" },
+    el("div", {}, el("h2", { text: "Receita exportada" }), el("p", { class: "sub", text: p.rotulo })),
+    el("div", { class: "valor", text: din(receita) }),
+    delta == null ? el("div", { class: "delta neutro", text: "sem base de comparação no período" })
+      : el("div", { class: `delta ${delta >= 0 ? "up" : "down"}` }, `${delta >= 0 ? "▲" : "▼"} ${pct(Math.abs(delta))} vs ${p.rotComp} (${din(receitaC)})`));
+  const medidor = el("div", { class: "meter" });
+  if (ating != null) {
+    medidor.append(el("div", { class: "trilho", role: "meter", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(ating * 100), "aria-label": "Atingimento da meta" },
+      el("div", { class: `preench ${ating < 0.85 ? "critico" : ating < 0.97 ? "alerta" : ""}`, style: `width:${Math.min(100, ating * 100)}%` })),
+      el("div", { class: "leg" }, el("span", { text: `Atingimento da meta ${pct(ating)}` }), el("span", { text: `Meta ${din(meta)}` })));
+  } else medidor.append(el("div", { class: "nota-rodape", text: "Metas são definidas por Account Manager × mês: não se aplicam ao filtro de família." }));
+  hero.append(medidor);
+
+  // gráfico mensal
+  const ano = p.ano;
+  let rotulos, series;
+  if (ano) {
+    rotulos = MESES.map((m) => `${m}/${String(ano).slice(2)}`);
+    const real = serieMensal(atual.length ? vs.filter((v) => v.rec && v.dref <= p.fim) : [], ano, valor);
+    const ultimo = ultimoMesCompleto(p.fim);
+    const corteMes = +ultimo.slice(0, 4) === ano ? +ultimo.slice(5, 7) : ano < +ultimo.slice(0, 4) ? 12 : 0;
+    for (let i = corteMes; i < 12; i++) real[i] = null;
+    for (let i = 0; i < corteMes; i++) if (real[i] == null) real[i] = 0;
+    const ant = serieMensal(vs.filter((v) => v.rec), ano - 1, valor);
+    series = [{ nome: String(ano), valores: real, cor: cor("--s1"), prioridade: 3 }];
+    if (ant.some((v) => v != null)) series.push({ nome: String(ano - 1), valores: ant.map((v) => v ?? 0), cor: cor("--muted-series"), prioridade: 1 });
+    if (!estado.familia) series.push({ nome: "Meta", valores: MESES.map((_, i) => metaPeriodo(`${ano}-${String(i + 1).padStart(2, "0")}-01`, `${ano}-${String(i + 1).padStart(2, "0")}-${new Date(Date.UTC(ano, i + 1, 0)).getUTCDate()}`)), cor: cor("--s2"), prioridade: 2 });
+  } else {
+    const meses = mesesAte(ultimoMesCompleto(p.fim), 12);
+    rotulos = meses.map((k) => `${MESES[+k.slice(5, 7) - 1]}/${k.slice(2, 4)}`);
+    const real = meses.map((k) => soma(vs.filter((v) => v.rec && v.dref.startsWith(k)), valor));
+    series = [{ nome: "Realizado", valores: real, cor: cor("--s1"), prioridade: 3 }];
+    if (!estado.familia) series.push({ nome: "Meta", valores: meses.map((k) => metaPeriodo(`${k}-01`, `${k}-${new Date(Date.UTC(+k.slice(0, 4), +k.slice(5, 7), 0)).getUTCDate()}`)), cor: cor("--s2"), prioridade: 2 });
+  }
+  const gMensal = cartao("c8", "Receita mensal × meta", `Receita reconhecida na data de embarque (BL).${PARCIAL && p.fim === CORTE ? ` Mês corrente parcial (até ${dataBR(CORTE)}) entra nos totais, não na série.` : ""}`,
+    () => [[{ t: "Mês", k: "mes" }, ...series.map((sr, i) => ({ t: sr.nome, k: "s" + i, num: true, f: (v) => (v == null ? "—" : dinCheio(v)) }))],
+      rotulos.map((r, j) => Object.fromEntries([["mes", r], ...series.map((sr, i) => ["s" + i, sr.valores[j]])]))]);
+  main.append(hero, gMensal.c);
+  requestAnimationFrame(() => graficoLinhas(gMensal.corpo, { rotulos, series, fmt: din, fmtEixo: (v) => compacto(v) }));
+
+  main.append(el("div", { class: "tiles" },
+    tile({ rot: "Volume embarcado", val: `${nf0.format(kg / 1000)} t`, delta: varr(kg, kgC), deltaTexto: "vs comparável" }),
+    tile({ rot: "Pedidos embarcados", val: nf0.format(pedidos), delta: varr(pedidos, pedidosC), deltaTexto: "vs comparável" }),
+    tile({ rot: "Ticket médio por pedido", val: din(pedidos ? receita / pedidos : null), delta: varr(pedidos ? receita / pedidos : 0, pedidosC ? receitaC / pedidosC : 0), deltaTexto: "vs comparável" }),
+    tile({ rot: `Preço médio (${simbolo()}/kg)`, val: precoKg == null ? "—" : `${simbolo()} ${precoKg.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, delta: varr(precoKg, precoKgC), deltaTexto: "vs comparável" }),
+    tile({ rot: "Margem bruta estimada", val: pct(margem), nota: margemC != null && p.comparavel ? `${pct(margemC)} no comparável` : "receita − custo padrão" }),
+    tile({ rot: "Clientes com embarque", val: nf0.format(new Set(atual.map((v) => v.cli)).size), nota: "contas ativas no período" })));
+
+  // região
+  const porRegiao = agrupar(atual, (v) => (CLI.get(v.cli) || {}).regiao || "Não informado", valor).sort((a, b) => b.v - a.v);
+  const gReg = cartao("c4", "Receita por região", p.rotulo, () => [[{ t: "Região", k: "k" }, { t: "Receita", k: "v", num: true, f: (v) => dinCheio(v) }, { t: "Part.", k: "p", num: true, f: (v) => pct(v) }], porRegiao.map((r) => ({ ...r, p: r.v / receita }))]);
+  barrasH(gReg.corpo, porRegiao.map((r) => ({ rotulo: r.k, valor: r.v, extra: [["Participação", pct(r.v / receita)]] })), din, { titulo: "Receita" });
+
+  // top clientes
+  const porCli = agrupar(atual, (v) => v.cli, valor).sort((a, b) => b.v - a.v);
+  const top = porCli.slice(0, 10);
+  const gTop = cartao("c4", "Top 10 clientes", `Concentração: ${pct(soma(top, (x) => x.v) / (receita || 1))} da receita`, () => [[{ t: "#", k: "i", num: true }, { t: "Cliente", k: "nome" }, { t: "País", k: "pais" }, { t: "Receita", k: "v", num: true, f: (v) => dinCheio(v) }], porCli.map((r, i) => ({ i: i + 1, nome: (CLI.get(r.k) || {}).nome || r.k, pais: (CLI.get(r.k) || {}).pais, v: r.v }))]);
+  barrasH(gTop.corpo, top.map((r) => { const c = CLI.get(r.k) || {}; return { rotulo: c.nome || r.k, valor: r.v, extra: [["País", c.pais || "—"], ["Participação", pct(r.v / receita)]] }; }), din, { titulo: "Receita" });
+
+  // mix por família
+  const porFam = FAMILIAS.map((f) => ({ rotulo: f, valor: soma(atual.filter((v) => (PROD.get(v.sku) || {}).familia === f), valor), cor: corFamilia(f), escuro: ESCURO_NO_CLARO.has(CATEG[FAMILIAS.indexOf(f)]) }));
+  const gFam = cartao("c4", "Mix de receita por família", "Participação no período", () => [[{ t: "Família", k: "rotulo" }, { t: "Receita", k: "valor", num: true, f: (v) => dinCheio(v) }, { t: "Part.", k: "p", num: true, f: (v) => pct(v) }], porFam.map((x) => ({ ...x, p: x.valor / (receita || 1) }))]);
+  segmentada(gFam.corpo, porFam, din);
+  const tabFam = porFam.slice().sort((a, b) => b.valor - a.valor);
+  gFam.corpo.append(el("div", { class: "barras", style: "margin-top:6px" }, ...tabFam.map((f) => el("div", { class: "barra-l", style: "grid-template-columns: 1fr auto" },
+    el("div", { class: "nome" }, el("i", { style: `display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:${f.cor}` }), f.rotulo),
+    el("span", { class: "v", text: `${din(f.valor)} · ${pct(f.valor / (receita || 1), 0)}` })))));
+  main.append(gReg.c, gTop.c, gFam.c);
+}
+
+function paginaClientes(main) {
+  const p = periodo(), vs = vendasF();
+  const atual = receitaDe(vs, p.ini, p.fim), comp = receitaDe(vs, p.cIni, p.cFim);
+  const receita = soma(atual, valor);
+  const ativos = new Set(atual.map((v) => v.cli));
+  const primeira = new Map();
+  for (const v of vs) if (v.rec && (!primeira.has(v.cli) || v.dref < primeira.get(v.cli))) primeira.set(v.cli, v.dref);
+  const novos = [...ativos].filter((c) => dentro(primeira.get(c), p.ini, p.fim));
+  const clientesFiltro = DB.clientes.filter((c) => okCli(c.id) && okAM(c.am));
+  const risco = clientesFiltro.filter((c) => c.sit === "Em risco");
+  const porCli = agrupar(atual, (v) => v.cli, valor).sort((a, b) => b.v - a.v);
+  const conc = receita ? soma(porCli.slice(0, 10), (x) => x.v) / receita : null;
+  main.append(el("div", { class: "tiles" },
+    tile({ rot: "Clientes com embarque", val: nf0.format(ativos.size), nota: p.rotulo }),
+    tile({ rot: "Clientes novos", val: nf0.format(novos.length), nota: "primeiro embarque no período" }),
+    tile({ rot: "Clientes em risco", val: nf0.format(risco.length), nota: "121 a 365 dias sem embarque" }),
+    tile({ rot: "Concentração top 10", val: pct(conc), nota: "da receita do período" }),
+    tile({ rot: "Receita por cliente ativo", val: din(ativos.size ? receita / ativos.size : null) })));
+
+  const porPais = agrupar(atual, (v) => (CLI.get(v.cli) || {}).pais || "Não informado", valor).sort((a, b) => b.v - a.v);
+  const gPais = cartao("c6", "Receita por país de destino", `Top 12 · ${p.rotulo}`, () => [[{ t: "País", k: "k" }, { t: "Receita", k: "v", num: true, f: (v) => dinCheio(v) }], porPais]);
+  barrasH(gPais.corpo, porPais.slice(0, 12).map((r) => ({ rotulo: r.k, valor: r.v, extra: [["Participação", pct(r.v / receita)]] })), din, { titulo: "Receita" });
+
+  const ordemSit = ["Ativo", "Novo (12m)", "Em risco", "Inativo", "Sem compras", "Bloqueado"];
+  const porSit = ordemSit.map((s) => ({ rotulo: s, valor: clientesFiltro.filter((c) => c.sit === s).length })).filter((x) => x.valor > 0);
+  const gSit = cartao("c6", "Situação comercial da carteira de contas", `Posição em ${dataBR(CORTE)} · pelo último embarque`, () => [[{ t: "Situação", k: "rotulo" }, { t: "Contas", k: "valor", num: true }], porSit]);
+  barrasH(gSit.corpo, porSit, (v) => `${nf0.format(v)} contas`, { titulo: "Contas" });
+  gSit.corpo.append(el("p", { class: "nota-rodape", text: "Ativo ≤ 120 dias · Em risco 121–365 dias · Inativo > 365 dias · Novo = 1º embarque nos últimos 12 meses." }));
+  main.append(gPais.c, gSit.c);
+
+  const compCli = new Map(agrupar(comp, (v) => v.cli, valor).map((x) => [x.k, x.v]));
+  const linhasT = clientesFiltro.map((c) => {
+    const r = (porCli.find((x) => x.k === c.id) || {}).v || 0, rc = compCli.get(c.id) || 0;
+    return { nome: c.nome, pais: c.pais, am: (AMS.get(c.am) || {}).nome || "⚠ sem AM", classe: c.classe, receita: r,
+      var: p.comparavel && rc ? r / rc - 1 : null, ult: c.ult, dias: c.dias, sit: c.sit };
+  }).sort((a, b) => b.receita - a.receita);
+  const gTab = cartao("c12", "Carteira de contas", "Clique no cabeçalho para ordenar");
+  gTab.corpo.append(el("div", { class: "rolagem" }, tabelaHTML([
+    { t: "Cliente", k: "nome" }, { t: "País", k: "pais" }, { t: "Account Manager", k: "am" }, { t: "ABC", k: "classe" },
+    { t: `Receita (${simbolo()})`, k: "receita", num: true, f: (v) => nf0.format(v) },
+    { t: `Var. vs ${p.comparavel ? "comparável" : "—"}`, k: "var", num: true, f: (v) => (v == null ? "—" : `${v >= 0 ? "▲" : "▼"} ${pct(Math.abs(v))}`) },
+    { t: "Último embarque", k: "ult", f: dataBR }, { t: "Dias s/ embarque", k: "dias", num: true, f: (v) => (v == null ? "—" : nf0.format(v)) },
+    { t: "Situação", k: "sit", f: (v) => status(v === "Em risco" ? "alerta" : v === "Inativo" || v === "Sem compras" ? "erro" : "ok", v) },
+  ], linhasT)));
+  main.append(gTab.c);
+}
+
+function paginaPipeline(main) {
+  const p = periodo(), vs = vendasF();
+  const abertos = vs.filter((v) => v.grupo === "Pipeline");
+  const carteira = vs.filter((v) => v.grupo === "Carteira");
+  const pipeUSD = soma(abertos, (v) => v.usd), pond = soma(abertos, (v) => v.pond);
+  const cartUSD = soma(carteira, (v) => v.usd);
+  const pedidosCart = new Set(carteira.map((v) => v.ped));
+  const atrasados = new Set(carteira.filter((v) => v.dprev < CORTE).map((v) => v.ped));
+  const ano = +CORTE.slice(0, 4);
+  const realAno = soma(vs.filter((v) => v.rec && v.dref.startsWith(String(ano))), (v) => v.usd);
+  const forecast = realAno + soma(carteira.filter((v) => v.dref.startsWith(String(ano)) || v.dref < `${ano}-01-01`), (v) => v.usd) + soma(abertos.filter((v) => v.dref.startsWith(String(ano))), (v) => v.pond);
+  const metaAno = metaPeriodo(`${ano}-01-01`, `${ano}-12-31`, "USD");
+  const noPeriodo = vs.filter((v) => dentro(v.dped, p.ini, p.fim));
+  const ganhos = new Set(noPeriodo.filter((v) => ["Confirmado", "Em Produção", "Embarcado", "Liquidado", "Cancelado"].includes(v.st)).map((v) => v.ped)).size;
+  const perdidos = new Set(noPeriodo.filter((v) => v.st === "Perdido").map((v) => v.ped)).size;
+  main.append(el("div", { class: "tiles" },
+    tile({ rot: "Pipeline aberto", val: usd(pipeUSD), nota: `${new Set(abertos.map((v) => v.ped)).size} oportunidades/propostas` }),
+    tile({ rot: "Pipeline ponderado", val: usd(pond), nota: "valor × probabilidade do estágio" }),
+    tile({ rot: "Carteira a embarcar", val: usd(cartUSD), nota: `${pedidosCart.size} pedidos confirmados/em produção` }),
+    tile({ rot: "Pedidos com embarque atrasado", val: nf0.format(atrasados.size), nota: "previsão anterior à data de corte" }),
+    tile({ rot: `Forecast ${ano} vs meta`, val: metaAno ? pct(forecast / metaAno) : "—", nota: `${usd(forecast)} de ${usd(metaAno)}` }),
+    tile({ rot: "Taxa de conversão", val: ganhos + perdidos ? pct(ganhos / (ganhos + perdidos)) : "—", nota: `${ganhos} ganhos · ${perdidos} perdidos (${p.rotulo})` })));
+
+  const estagios = ["Oportunidade", "Proposta", "Confirmado", "Em Produção", "Embarcado"];
+  const recAberto = new Set(DB.receber.filter((r) => r.sit !== "Liquidada").map((r) => r.ped));
+  const porEst = estagios.map((e) => {
+    const its = vs.filter((v) => v.st === e && (e !== "Embarcado" || recAberto.has(v.ped)));
+    return { rotulo: e, valor: soma(its, (v) => v.usd), n: new Set(its.map((v) => v.ped)).size };
+  });
+  const gFun = cartao("c6", "Pedidos em aberto por estágio", `Posição em ${dataBR(CORTE)} · US$ · Embarcado = aguardando liquidação`, () => [[{ t: "Estágio", k: "rotulo" }, { t: "Pedidos", k: "n", num: true }, { t: "Valor (US$)", k: "valor", num: true, f: (v) => nf0.format(v) }], porEst]);
+  colunas(gFun.corpo, porEst.map((e) => ({ ...e, rotuloValor: usd(e.valor), extra: [["Pedidos", nf0.format(e.n)]] })), usd);
+
+  const ams = amsFiltrados();
+  const realAM = ams.map((id) => {
+    const a = AMS.get(id);
+    const valorAM = soma(vs.filter((v) => v.am === id && v.rec && dentro(v.dref, p.ini, p.fim)), (v) => v.usd);
+    const salvaAM = estado.am; estado.am = id; const mt = metaPeriodo(p.ini, p.fim, "USD"); estado.am = salvaAM;
+    return { rotulo: a.nome, valor: valorAM, meta: mt };
+  }).sort((a, b) => (b.meta ? b.valor / b.meta : 0) - (a.meta ? a.valor / a.meta : 0));
+  const gAM = cartao("c6", "Realizado × meta por Account Manager", `${p.rotulo} · US$`, () => [[{ t: "Account Manager", k: "rotulo" }, { t: "Realizado", k: "valor", num: true, f: (v) => nf0.format(v) }, { t: "Meta", k: "meta", num: true, f: (v) => (v == null ? "—" : nf0.format(v)) }, { t: "Atingimento", k: "at", num: true, f: (v) => pct(v) }], realAM.map((r) => ({ ...r, at: r.meta ? r.valor / r.meta : null }))]);
+  if (estado.familia) gAM.corpo.append(vazio("Metas são por Account Manager × mês: remova o filtro de família para comparar."));
+  else bullet(gAM.corpo, realAM, usd);
+  main.append(gFun.c, gAM.c);
+
+  const linhasCart = [...pedidosCart].map((id) => {
+    const its = carteira.filter((v) => v.ped === id), v0 = its[0], c = CLI.get(v0.cli) || {};
+    const atraso = v0.dprev < CORTE ? Math.round((Date.parse(CORTE) - Date.parse(v0.dprev)) / 864e5) : 0;
+    return { ped: id, cli: c.nome, pais: c.pais, am: (AMS.get(v0.am) || {}).nome, st: v0.st, dprev: v0.dprev, atraso, usd: soma(its, (v) => v.usd) };
+  }).sort((a, b) => b.atraso - a.atraso || a.dprev.localeCompare(b.dprev));
+  const gCart = cartao("c12", "Carteira a embarcar", "Pedidos confirmados e em produção · ordenados por atraso");
+  gCart.corpo.append(el("div", { class: "rolagem" }, linhasCart.length ? tabelaHTML([
+    { t: "Pedido", k: "ped" }, { t: "Cliente", k: "cli" }, { t: "País", k: "pais" }, { t: "Account Manager", k: "am" }, { t: "Status", k: "st" },
+    { t: "Embarque previsto", k: "dprev", f: dataBR },
+    { t: "Situação", k: "atraso", f: (v) => (v > 0 ? status("erro", `${v} dias de atraso`) : status("ok", "no prazo")) },
+    { t: "Valor (US$)", k: "usd", num: true, f: (v) => nf0.format(v) },
+  ], linhasCart) : vazio()));
+  main.append(gCart.c);
+}
+
+function paginaLogistica(main) {
+  const p = periodo();
+  const es = DB.embarques.filter((e) => okCli(e.cli) && okAM(e.am));
+  const atual = es.filter((e) => dentro(e.demb, p.ini, p.fim)), comp = es.filter((e) => dentro(e.demb, p.cIni, p.cFim));
+  const otd = (arr) => (arr.length ? arr.filter((e) => e.prazo).length / arr.length : null);
+  const o = otd(atual), oc = otd(comp);
+  const atrasados = atual.filter((e) => e.atraso > 0);
+  main.append(el("div", { class: "tiles" },
+    tile({ rot: "Embarques", val: nf0.format(atual.length), nota: p.rotulo }),
+    tile({ rot: "OTD — embarque no prazo", val: pct(o), delta: p.comparavel && oc ? o - oc : null, pp: true, deltaTexto: "vs comparável", nota: "contra a 1ª data prometida" }),
+    tile({ rot: "Lead time médio", val: dias(media(atual.map((e) => e.lead).filter((x) => x != null))), nota: "pedido → embarque" }),
+    tile({ rot: "Atraso médio (atrasados)", val: dias(media(atrasados.map((e) => e.atraso))), nota: `${atrasados.length} embarques atrasados` }),
+    tile({ rot: "Transit time médio", val: dias(media(atual.map((e) => e.transit).filter((x) => x != null))), nota: "embarque → chegada" }),
+    tile({ rot: "Volume embarcado", val: `${nf0.format(soma(atual, (e) => e.kg) / 1000)} t` })));
+  if (estado.familia) document.getElementById("aviso-filtro").textContent = "O filtro de família não se aplica a embarques (grão invoice).";
+
+  const meses = mesesAte(ultimoMesCompleto(p.fim), 12);
+  const valsOTD = meses.map((k) => { const x = es.filter((e) => e.demb.startsWith(k)); return x.length ? otd(x) * 100 : null; });
+  const gOTD = cartao("c8", "OTD mensal (%)", "Embarques no prazo / total do mês · 12 últimos meses completos · referência 90%",
+    () => [[{ t: "Mês", k: "m" }, { t: "OTD", k: "v", num: true, f: (v) => (v == null ? "—" : `${nf1.format(v)}%`) }, { t: "Embarques", k: "n", num: true }], meses.map((k, i) => ({ m: k, v: valsOTD[i], n: es.filter((e) => e.demb.startsWith(k)).length }))]);
+  main.append(gOTD.c);
+  requestAnimationFrame(() => graficoLinhas(gOTD.corpo, {
+    rotulos: meses.map((k) => `${MESES[+k.slice(5, 7) - 1]}/${k.slice(2, 4)}`),
+    series: [{ nome: "OTD", valores: valsOTD, cor: cor("--s1"), prioridade: 1 }],
+    fmt: (v) => `${nf1.format(v)}%`, fmtEixo: (v) => `${nf0.format(v)}%`, referencia: { valor: 90, rotulo: "Referência 90%" } }));
+
+  const faixas = [["No prazo", (e) => e.atraso <= 0], ["1–7 dias", (e) => e.atraso > 0 && e.atraso <= 7], ["8–15 dias", (e) => e.atraso > 7 && e.atraso <= 15], ["> 15 dias", (e) => e.atraso > 15]];
+  const porFaixa = faixas.map(([r, f]) => ({ rotulo: r, valor: atual.filter((e) => e.atraso != null && f(e)).length }));
+  const gFaixa = cartao("c4", "Embarques por faixa de atraso", p.rotulo, () => [[{ t: "Faixa", k: "rotulo" }, { t: "Embarques", k: "valor", num: true }], porFaixa]);
+  colunas(gFaixa.corpo, porFaixa.map((x) => ({ ...x, extra: [["Participação", pct(x.valor / (atual.length || 1))]] })), (v) => nf0.format(v));
+  main.append(gFaixa.c);
+
+  const porDestino = agrupar(atual, (e) => e.destino, (e) => e.kg / 1000).sort((a, b) => b.v - a.v);
+  const gDest = cartao("c6", "Volume por porto de destino (t)", `Top 10 · ${p.rotulo}`, () => [[{ t: "Destino", k: "k" }, { t: "Toneladas", k: "v", num: true, f: (v) => nf1.format(v) }], porDestino]);
+  barrasH(gDest.corpo, porDestino.slice(0, 10).map((r) => ({ rotulo: r.k, valor: r.v })), (v) => `${nf0.format(v)} t`, { titulo: "Volume" });
+  const porModal = agrupar(atual, (e) => e.modal, () => 1).sort((a, b) => b.v - a.v);
+  const lead = (m) => media(atual.filter((e) => e.modal === m).map((e) => e.transit).filter((x) => x != null));
+  const gModal = cartao("c6", "Embarques por modal", "Quantidade e transit time médio", () => [[{ t: "Modal", k: "k" }, { t: "Embarques", k: "v", num: true }, { t: "Transit médio (dias)", k: "t", num: true, f: (v) => (v == null ? "—" : nf1.format(v)) }], porModal.map((r) => ({ ...r, t: lead(r.k) }))]);
+  barrasH(gModal.corpo, porModal.map((r) => ({ rotulo: r.k, valor: r.v, extra: [["Transit médio", dias(lead(r.k))]] })), (v) => `${nf0.format(v)} embarques`, { titulo: "Embarques" });
+  main.append(gDest.c, gModal.c);
+
+  const piores = atrasados.slice().sort((a, b) => b.atraso - a.atraso).slice(0, 20);
+  const gTab = cartao("c12", "Embarques com atraso", "Maiores atrasos do período contra a 1ª data prometida");
+  gTab.corpo.append(el("div", { class: "rolagem" }, piores.length ? tabelaHTML([
+    { t: "Embarque", k: "id" }, { t: "Pedido", k: "ped" }, { t: "Cliente", k: "cli", f: (v) => (CLI.get(v) || {}).nome || v },
+    { t: "Destino", k: "destino" }, { t: "Prometido", k: "dprom", f: dataBR }, { t: "Embarcado", k: "demb", f: dataBR },
+    { t: "Atraso", k: "atraso", num: true, f: (v) => `${v} d` }, { t: "Invoice (US$)", k: "inv_usd", num: true, f: (v) => nf0.format(v) },
+  ], piores) : vazio("Nenhum embarque atrasado no período.")));
+  main.append(gTab.c);
+}
+
+function paginaFinanceiro(main) {
+  const p = periodo();
+  const rs = DB.receber.filter((r) => okCli(r.cli) && okAM(r.am));
+  const aberto = rs.filter((r) => r.sit !== "Liquidada");
+  const saldo = soma(aberto, (r) => r.saldo_usd), vencido = soma(aberto.filter((r) => r.sit === "Vencida"), (r) => r.saldo_usd);
+  const fat90 = soma(DB.embarques.filter((e) => okCli(e.cli) && okAM(e.am) && dentro(e.demb, addDias(CORTE, -89), CORTE)), (e) => e.inv_usd);
+  const liquidadas = rs.filter((r) => r.sit === "Liquidada" && dentro(r.drec, p.ini, p.fim));
+  const atrasoPg = liquidadas.map((r) => r.atraso_pg).filter((x) => x > 0);
+  main.append(el("div", { class: "tiles" },
+    tile({ rot: "Contas a receber", val: usd(saldo), nota: `${aberto.length} invoices em aberto · posição ${dataBR(CORTE)}` }),
+    tile({ rot: "Vencido", val: usd(vencido), nota: `${pct(saldo ? vencido / saldo : null)} do saldo em aberto` }),
+    tile({ rot: "DSO", val: fat90 ? dias((saldo / fat90) * 90) : "—", nota: "saldo / faturamento 90 dias × 90" }),
+    tile({ rot: "Prazo médio de recebimento", val: dias(media(liquidadas.map((r) => r.dias_receber).filter((x) => x != null))), nota: `embarque → crédito · ${p.rotulo}` }),
+    tile({ rot: "Atraso médio de pagamento", val: dias(media(atrasoPg)), nota: `${atrasoPg.length} de ${liquidadas.length} invoices pagas após o vencimento` }),
+    tile({ rot: "Resultado cambial", val: `R$ ${compacto(soma(liquidadas, (r) => r.res_cambial))}`, nota: "BRL liquidado − BRL na data do embarque" })));
+  if (estado.familia) document.getElementById("aviso-filtro").textContent = "O filtro de família não se aplica ao contas a receber (grão invoice).";
+
+  const faixas = ["A vencer", "1–30 dias", "31–60 dias", "61–90 dias", "> 90 dias"];
+  const porFaixa = faixas.map((f) => { const x = aberto.filter((r) => r.faixa === f); return { rotulo: f, valor: soma(x, (r) => r.saldo_usd), n: x.length }; });
+  const gAg = cartao("c5", "Aging do contas a receber", `Saldo em aberto por faixa de vencimento · US$ · ${dataBR(CORTE)}`, () => [[{ t: "Faixa", k: "rotulo" }, { t: "Invoices", k: "n", num: true }, { t: "Saldo (US$)", k: "valor", num: true, f: (v) => nf0.format(v) }], porFaixa]);
+  colunas(gAg.corpo, porFaixa.map((f) => ({ ...f, rotuloValor: usd(f.valor), extra: [["Invoices", nf0.format(f.n)]] })), usd);
+
+  const meses = RAW.cambio.filter((c) => c[1] === "USD" && c[0] >= INICIO_DADOS.slice(0, 7) && c[0] <= CORTE.slice(0, 7));
+  const gCamb = cartao("c7", "Câmbio USD/BRL — média mensal", "Base de conversão de todos os valores do painel · eixo não começa em zero", () => [[{ t: "Mês", k: "m" }, { t: "USD/BRL", k: "v", num: true, f: (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 4 }) }], meses.map((c) => ({ m: c[0], v: c[2] }))]);
+  main.append(gAg.c, gCamb.c);
+  requestAnimationFrame(() => graficoLinhas(gCamb.corpo, {
+    rotulos: meses.map((c) => `${MESES[+c[0].slice(5, 7) - 1]}/${c[0].slice(2, 4)}`),
+    series: [{ nome: "USD/BRL", valores: meses.map((c) => c[2]), cor: cor("--s1"), prioridade: 1 }],
+    fmt: (v) => `R$ ${v.toLocaleString("pt-BR", { minimumFractionDigits: 4, maximumFractionDigits: 4 })}`,
+    fmtEixo: (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }), altura: 230, zero: false }));
+
+  const venc = aberto.filter((r) => r.sit === "Vencida").sort((a, b) => b.dias_venc - a.dias_venc);
+  const gTab = cartao("c12", "Invoices vencidas", "Cobrança prioritária — maior atraso primeiro");
+  gTab.corpo.append(el("div", { class: "rolagem" }, venc.length ? tabelaHTML([
+    { t: "Invoice", k: "inv" }, { t: "Cliente", k: "cli", f: (v) => (CLI.get(v) || {}).nome || v }, { t: "Account Manager", k: "am", f: (v) => (AMS.get(v) || {}).nome || v },
+    { t: "Embarque", k: "demb", f: dataBR }, { t: "Vencimento", k: "venc", f: dataBR },
+    { t: "Dias vencido", k: "dias_venc", num: true, f: (v) => status(v > 60 ? "erro" : "alerta", `${v} d`) },
+    { t: "Saldo (US$)", k: "saldo_usd", num: true, f: (v) => nf0.format(v) },
+  ], venc) : vazio("Nenhuma invoice vencida.")));
+  main.append(gTab.c);
+}
+
+function paginaGovernanca(main) {
+  const q = DB.qualidade, falhas = q.filter((r) => r.n > 0);
+  const d30 = addDias(CORTE, -29);
+  const aud = DB.auditoria;
+  const aud30 = aud.filter((a) => a.dh.slice(0, 10) >= d30 && a.origem !== "Snapshot");
+  const usuarios = new Set(aud30.map((a) => a.usuario));
+  const reprog = aud.filter((a) => a.campo === "Data_Prevista_Embarque" && a.dh.slice(0, 10) >= addDias(CORTE, -89));
+  const snaps = [...new Set(DB.snapshots.map((x) => x.data))].sort();
+  main.append(el("div", { class: "tiles" },
+    tile({ rot: "Índice de conformidade", val: pct((q.length - falhas.length) / q.length, 0), nota: `${q.length - falhas.length} de ${q.length} regras sem ocorrência` }),
+    tile({ rot: "Ocorrências abertas", val: nf0.format(soma(q, (r) => r.n)), nota: `${falhas.length} regras com falha` }),
+    tile({ rot: "Alterações registradas (30 dias)", val: nf0.format(aud30.length), nota: "trilha campo a campo (LOG_AUDITORIA)" }),
+    tile({ rot: "Usuários que editaram (30 dias)", val: nf0.format(usuarios.size) }),
+    tile({ rot: "Reprogramações de embarque (90 dias)", val: nf0.format(reprog.length), nota: "mudanças em Data_Prevista_Embarque" }),
+    tile({ rot: "Último snapshot de histórico", val: dataBR(snaps[snaps.length - 1]), nota: `${snaps.length} fotografias da carteira` })));
+
+  const gDQ = cartao("c7", "Regras de qualidade de dados", "Mesmas regras da aba CONTROLE (Excel) e da consulta fOcorrenciasQualidade");
+  gDQ.corpo.append(el("div", { class: "rolagem", style: "max-height:none" }, tabelaHTML([
+    { t: "Regra", k: "regra" }, { t: "Descrição", k: "desc" }, { t: "Severidade", k: "sev", f: (v) => el("span", { class: "pill", text: v }) },
+    { t: "Ocorr.", k: "n", num: true }, { t: "Situação", k: "n", f: (v) => (v ? status("erro", "Corrigir") : status("ok", "OK")) },
+    { t: "Exemplos", k: "exemplos", f: (v) => (v.length ? v.join(", ") : "—") },
+  ], q)));
+
+  const snapF = DB.snapshots.filter((x) => (!estado.am || x.am === estado.am) && (!estado.regiao || x.regiao === estado.regiao));
+  const cart = snaps.map((d) => soma(snapF.filter((x) => x.data === d && x.grupo === "Carteira"), (x) => x.usd));
+  const pipe = snaps.map((d) => soma(snapF.filter((x) => x.data === d && x.grupo === "Pipeline"), (x) => x.pond));
+  const gHist = cartao("c5", "Evolução da carteira (snapshots)", "Fotografias de fim de mês · US$", () => [[{ t: "Snapshot", k: "d", f: dataBR }, { t: "Carteira", k: "c", num: true, f: (v) => nf0.format(v) }, { t: "Pipeline ponderado", k: "p", num: true, f: (v) => nf0.format(v) }], snaps.map((d, i) => ({ d, c: cart[i], p: pipe[i] }))]);
+  main.append(gDQ.c, gHist.c);
+  requestAnimationFrame(() => graficoLinhas(gHist.corpo, {
+    rotulos: snaps.map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`),
+    series: [{ nome: "Carteira", valores: cart, cor: cor("--s1"), prioridade: 2 }, { nome: "Pipeline ponderado", valores: pipe, cor: cor("--s2"), prioridade: 1 }],
+    fmt: usd, fmtEixo: compacto, altura: 240 }));
+
+  const porCat = agrupar(aud.filter((a) => a.dh.slice(0, 10) >= addDias(CORTE, -89)), (a) => `${a.categoria}`, () => 1).sort((a, b) => b.v - a.v);
+  const gCat = cartao("c5", "Alterações por categoria (90 dias)", "Edições registradas + diferenças entre snapshots", () => [[{ t: "Categoria", k: "k" }, { t: "Eventos", k: "v", num: true }], porCat]);
+  barrasH(gCat.corpo, porCat.map((r) => ({ rotulo: r.k, valor: r.v })), (v) => `${nf0.format(v)} eventos`, { titulo: "Eventos" });
+  const gLog = cartao("c7", "Trilha de auditoria — eventos recentes", "Quem alterou o quê, quando, antes e depois");
+  gLog.corpo.append(el("div", { class: "rolagem", style: "max-height:360px" }, tabelaHTML([
+    { t: "Data/hora", k: "dh", f: (v) => `${dataBR(v)} ${v.slice(11, 16)}` }, { t: "Usuário", k: "usuario" }, { t: "Tabela", k: "tabela" },
+    { t: "Registro", k: "chave" }, { t: "Campo", k: "campo" }, { t: "Antes", k: "antes" }, { t: "Depois", k: "depois" }, { t: "Origem", k: "origem", f: (v) => el("span", { class: "pill", text: v }) },
+  ], aud.slice(0, 60))));
+  main.append(gCat.c, gLog.c);
+}
+
+// =====================================================================================
+// Montagem, filtros e eventos
+// =====================================================================================
+const nav = document.querySelector("nav.abas");
+for (const [id, pg] of Object.entries(PAGINAS)) {
+  nav.append(el("button", { role: "tab", type: "button", id: `aba-${id}`, "aria-selected": String(id === estado.pagina),
+    onclick: () => { estado.pagina = id; desenhar(); } }, pg.titulo));
+}
+nav.addEventListener("keydown", (e) => {
+  const ids = Object.keys(PAGINAS), i = ids.indexOf(estado.pagina);
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    estado.pagina = ids[(i + (e.key === "ArrowRight" ? 1 : ids.length - 1)) % ids.length];
+    desenhar(); document.getElementById(`aba-${estado.pagina}`).focus();
+  }
+});
+const opcoes = (sel, itens) => sel.replaceChildren(...itens.map(([v, t]) => el("option", { value: v }, t)));
+const anoCorte = +CORTE.slice(0, 4);
+opcoes(document.getElementById("f-periodo"), [["ytd", `${anoCorte} até ${dataBR(CORTE)}`], ["l12m", "Últimos 12 meses"], ["anterior", `${anoCorte - 1} (ano completo)`]]);
+opcoes(document.getElementById("f-regiao"), [["", "Todas"], ...REGIOES.map((r) => [r, r])]);
+opcoes(document.getElementById("f-am"), [["", "Todos"], ...[...AMS.values()].map((a) => [a.id, a.nome])]);
+opcoes(document.getElementById("f-familia"), [["", "Todas"], ...FAMILIAS.map((f) => [f, f])]);
+for (const [id, campo] of [["f-periodo", "periodo"], ["f-regiao", "regiao"], ["f-am", "am"], ["f-familia", "familia"], ["f-moeda", "moeda"]]) {
+  document.getElementById(id).addEventListener("change", (e) => { estado[campo] = e.target.value; desenhar(); });
+}
+document.getElementById("btn-limpar").addEventListener("click", () => {
+  Object.assign(estado, { periodo: "ytd", regiao: "", am: "", familia: "", moeda: "USD" });
+  for (const [id, v] of [["f-periodo", "ytd"], ["f-regiao", ""], ["f-am", ""], ["f-familia", ""], ["f-moeda", "USD"]]) document.getElementById(id).value = v;
+  desenhar();
+});
+const temaSalvo = (() => { try { return localStorage.getItem("ei-tema"); } catch { return null; } })();
+document.documentElement.dataset.theme = temaSalvo || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+document.getElementById("btn-tema").addEventListener("click", () => {
+  const novo = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = novo;
+  try { localStorage.setItem("ei-tema", novo); } catch { /* sem armazenamento */ }
+  desenhar();
+});
+document.getElementById("selo-corte").textContent = dataBR(CORTE);
+document.getElementById("selo-fonte").textContent = RAW.meta.fonte;
+document.getElementById("rodape").textContent =
+  `Protótipo da camada Power BI gerado em ${dataBR(RAW.meta.gerado.slice(0, 10))} a partir da planilha operacional (estrutura v${RAW.meta.versao}). ` +
+  "Valores convertidos pela taxa média mensal. Receita = mercadoria embarcada (sem frete/seguro). Todos os dados são fictícios.";
+
+function desenhar() {
+  esconderTip();
+  document.getElementById("aviso-filtro").textContent = "";
+  for (const b of nav.querySelectorAll("button")) b.setAttribute("aria-selected", String(b.id === `aba-${estado.pagina}`));
+  const main = document.getElementById("pagina");
+  main.replaceChildren();
+  PAGINAS[estado.pagina].render(main);
+  if (estado.moeda === "BRL" && estado.pagina !== "executiva" && estado.pagina !== "clientes") {
+    const a = document.getElementById("aviso-filtro");
+    a.textContent = (a.textContent ? a.textContent + " " : "") + "Nesta página os valores ficam em US$ (moeda das metas e do contas a receber).";
+  }
+}
+let espera;
+addEventListener("resize", () => { clearTimeout(espera); espera = setTimeout(desenhar, 150); });
+desenhar();
+</script>
+</body>
+</html>
