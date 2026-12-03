@@ -7,17 +7,18 @@ A governança funciona em camadas. Cada uma pega o que a anterior deixou passar.
 | 1 | **Estrutura** | Excel | Tabelas com chave e cabeçalhos fixos, comentários com a regra de cada coluna, abas de governança protegidas. |
 | 2 | **Validação de entrada** | Excel | Listas suspensas (`lst_*`), chave única, valores > 0, percentuais de 0 a 30%, previsão de embarque ≥ data do pedido. |
 | 3 | **Sinalização visual** | Excel | Formatação condicional: pedido atrasado, perdido sem motivo, preço ≤ 0, cliente sem AM. |
-| 4 | **Painel de controle** | Aba CONTROLE | 12 checagens por fórmula (DQ01–DQ12) com status ✔ OK / ✖ Corrigir, recalculadas ao abrir. |
+| 4 | **Painel de controle** | Aba CONTROLE | 13 checagens por fórmula (DQ01–DQ13) com status ✔ OK / ✖ Corrigir, recalculadas a cada lançamento. |
 | 5 | **Trilha de auditoria** | VBA / Office Script | Antes/depois de cada campo alterado, carimbo de criação/alteração e versão do registro. |
 | 6 | **Histórico** | HIST_SNAPSHOT | Fotografia da carteira no fim de cada mês (ou semana). |
-| 7 | **Contrato e qualidade** | Power Query | Contrato de colunas e tipos mais 14 regras, com a lista dos registros que falham. |
-| 8 | **Acesso** | Power BI / SharePoint | RLS por Account Manager, permissões da biblioteca, histórico de versões. |
+| 7 | **Contrato e qualidade** | `validar_planilha.py` (e Power Query, se usado) | Contrato de colunas e tipos mais 14 regras, com a lista dos registros que falham, e conferência dos indicadores do PAINEL. |
+| 8 | **Acesso** | SharePoint (e Power BI, se usado) | Permissões da biblioteca, histórico de versões e, no Power BI, RLS por Account Manager. |
 
 ## Regras de qualidade
 
-As mesmas regras aparecem na aba CONTROLE (DQ01–DQ12) e no modelo (`dRegrasQualidade`, DQ01–DQ14).
-A página **Governança** do relatório mostra cada regra com severidade, quantidade e exemplos de
-registros.
+As mesmas regras aparecem na aba CONTROLE (DQ01–DQ13, contagem), em `scripts/validar_planilha.py`
+(DQ01–DQ14, com **todos** os registros que falham) e, se a camada opcional for usada, no modelo
+Power BI (`dRegrasQualidade`). A DQ14 (tipo inválido) só existe fora da planilha, porque depende
+de ler o arquivo com o contrato.
 
 | Regra | Descrição | Severidade | Ação |
 |---|---|---|---|
@@ -97,16 +98,41 @@ Macros VBA **não rodam** no Excel para a Web. Nesse cenário:
 | Quando | Quem | O quê |
 |---|---|---|
 | Diário | AMs / Comex | Lançar pedidos, mudanças de status, embarques e recebimentos. Conferir a aba CONTROLE antes de fechar o arquivo. |
-| Semanal (sexta) | Gerente Comercial | Rever o pipeline e os pedidos em atraso. Opcional: `GerarSnapshot`. |
+| Semanal (sexta) | Gerente Comercial | Rever o PAINEL, a OPERACAO, o pipeline e os pedidos em atraso. Opcional: `GerarSnapshot`. |
+| Semanal (sexta) | Dono dos dados | `python scripts/validar_planilha.py <planilha>` e corrigir os registros listados no relatório. |
 | Mensal (dia útil 1–3) | Comex | Cadastrar a taxa média do mês em CAMBIO. |
 | Último dia útil do mês | Automático / Admin | `GerarSnapshot` (Power Automate ou macro). |
-| Fechamento (dia útil 1–5) | Controladoria + Dono dos dados | Zerar as regras Críticas, conferir a receita com a contabilidade e fixar `DataCorte` em PARAMETROS (ou deixar "HOJE"). |
-| Trimestral | Admin BI | Rever os acessos RLS, a lista de usuários da biblioteca e a versão do contrato. |
+| Fechamento (dia útil 1–5) | Controladoria + Dono dos dados | Zerar as regras Críticas, rodar `validar_planilha.py` (saída 0 e conferência cruzada OK), conferir a receita com a contabilidade e fixar `DataCorte` em PARAMETROS (ou deixar "HOJE"). |
+| Trimestral | Admin | Rever a lista de usuários da biblioteca, a versão do contrato e, se houver Power BI, os acessos RLS. |
+
+## Validação automática (`validar_planilha.py`)
+
+```bash
+python scripts/validar_planilha.py "Export_Intelligence_Account_Sales.xlsx"
+```
+
+Só lê o arquivo. Gera `relatorio_qualidade_<data>.md` ao lado da planilha, com:
+
+1. **Estrutura:** tabelas e colunas do contrato, colunas fora do contrato, valores de tipo inválido.
+2. **Regras DQ01–DQ14:** quantidade e a lista completa dos registros que falham.
+3. **Conferência cruzada:** recalcula em Python 10 indicadores do PAINEL e compara com os valores
+   gravados pelo Excel (tolerância de 0,5%). Exige que o arquivo tenha sido salvo pelo Excel com os
+   filtros do PAINEL no padrão.
+
+| Código de saída | Significado |
+|---|---|
+| 0 | Tudo certo (pode haver regras de severidade Média/Baixa com ocorrências) |
+| 1 | Há regra **Crítica** com ocorrências |
+| 2 | Problema de **estrutura** (tabela ou coluna do contrato ausente) |
+
+O código de saída permite agendar a validação (Agendador de Tarefas, cron, pipeline) e alertar
+quando não for 0.
 
 ## Mudanças de estrutura
 
 1. Altere `scripts/modelo.py`: inclua a coluna com tipo, regra e descrição.
 2. Rode `python scripts/build.py`.
 3. Em produção, inclua a coluna **no fim** da tabela correspondente da planilha (não a recrie).
-   Copie as consultas `Contrato` e `stg_*` regeneradas para o Power BI.
+   Se a coluna for calculada (`Calc_*`), copie a fórmula da planilha gerada para a linha 2 da tabela
+   (o Excel replica na coluna toda). Se usar o Power BI, copie as consultas `Contrato` e `stg_*` regeneradas.
 4. Atualize a versão em PARAMETROS (`VersaoModelo`) e registre a mudança no histórico do repositório.

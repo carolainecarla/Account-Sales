@@ -20,6 +20,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
 sys.path.insert(0, str(Path(__file__).parent))
+import build_paineis  # noqa: E402
 import dados_exemplo as D  # noqa: E402
 import modelo as M  # noqa: E402
 
@@ -57,6 +58,8 @@ FIXAS = {  # listas de apoio sem gerador
     "MotivosPerda": [(m,) for m in ["Preço", "Prazo de entrega", "Concorrente local", "Especificação técnica", "Crédito não aprovado", "Desistência do cliente"]],
     "StatusCadastro": [("Ativo",), ("Inativo",), ("Bloqueado",)],
     "ABC": [("A",), ("B",), ("C",)],
+    "Familias": [("Café", "Café verde e industrializado"), ("Cacau", "Derivados de cacau"),
+                 ("Sucos", "Sucos concentrados e polpas"), ("Óleos", "Óleos vegetais e essenciais"), ("Proteínas", "Proteínas vegetais")],
 }
 DICTS = {"Clientes": D.CLIENTES, "Pedidos": D.PEDIDOS, "PedidoItens": D.ITENS, "Embarques": D.EMBARQUES,
          "Recebimentos": D.RECEBIMENTOS, "Cambio": D.CAMBIO, "Metas": D.METAS,
@@ -80,9 +83,9 @@ def linhas(entidade):
 # ---------------------------------------------------------------- construção
 wb = Workbook()
 wb.remove(wb.active)
-ORDEM_ABAS = ["LEIA-ME", "CONTROLE", "PEDIDOS", "PEDIDO_ITENS", "EMBARQUES", "RECEBIMENTOS",
+ORDEM_ABAS = ["LEIA-ME", "PAINEL", "OPERACAO", "CONTROLE", "PEDIDOS", "PEDIDO_ITENS", "EMBARQUES", "RECEBIMENTOS",
               "CAD_CLIENTES", "CAD_PRODUTOS", "CAD_EQUIPE", "METAS", "CAMBIO", "CAD_PAISES",
-              "LISTAS", "PARAMETROS", "HIST_SNAPSHOT", "LOG_AUDITORIA", "DICIONARIO"]
+              "LISTAS", "PARAMETROS", "HIST_SNAPSHOT", "LOG_AUDITORIA", "AUX_PAINEL", "DICIONARIO"]
 for aba in ORDEM_ABAS:
     wb.create_sheet(aba)
 
@@ -149,6 +152,10 @@ def escrever_tabela(entidade):
         cm = Comment(txt, "Contrato de dados")
         cm.width, cm.height = 260, 70
         ws.cell(row=linha_hdr, column=col0 + j).comment = cm
+    for k, (nome_c, _t, _f, _l) in enumerate(calc):
+        cm = Comment("CALCULADA — não digitar. " + M.CALC_DESC.get(nome_c, ""), "Contrato de dados")
+        cm.width, cm.height = 260, 70
+        ws.cell(row=linha_hdr, column=col0 + len(cols) + k).comment = cm
     posicao[entidade] = (ws, col0, linha_hdr, n, len(cols))
 
 
@@ -166,7 +173,7 @@ LISTAS = {
     "lst_Segmento": "tbl_Segmentos[Segmento]", "lst_Regiao": "tbl_Regioes[Regiao]", "lst_MotivoPerda": "tbl_MotivosPerda[Motivo_Perda]",
     "lst_StatusCadastro": "tbl_StatusCadastro[Status_Cadastro]", "lst_ABC": "tbl_ABC[Classe_ABC]",
     "lst_Paises": "tbl_Paises[ISO_Pais]", "lst_Clientes": "tbl_Clientes[ID_Cliente]", "lst_AM": "tbl_Equipe[ID_AM]",
-    "lst_SKU": "tbl_Produtos[SKU]", "lst_Pedidos": "tbl_Pedidos[ID_Pedido]", "lst_Invoices": "tbl_Embarques[Num_Invoice]",
+    "lst_SKU": "tbl_Produtos[SKU]", "lst_Familia": "tbl_Familias[Familia]", "lst_Pedidos": "tbl_Pedidos[ID_Pedido]", "lst_Invoices": "tbl_Embarques[Num_Invoice]",
 }
 for k, v in LISTAS.items():
     nome(k, v)
@@ -175,6 +182,8 @@ _ws_p = wb["PARAMETROS"]
 _lin_corte = next(r for r in range(2, 30) if _ws_p.cell(row=r, column=1).value == "DataCorte")
 nome("prm_DataCorte", f"PARAMETROS!$B${_lin_corte}")
 _ws_p.cell(row=_lin_corte, column=2).number_format = "dd/mm/yyyy"
+_lin_tol = next(r for r in range(2, 30) if _ws_p.cell(row=r, column=1).value == "ToleranciaOTD")
+nome("prm_ToleranciaOTD", f"PARAMETROS!$B${_lin_tol}")
 
 # ---------------------------------------------------------------- validações
 def letra(entidade, coluna):
@@ -317,6 +326,7 @@ REGRAS = [
     ("DQ10", "Recebimentos de invoice inexistente", "=SUMPRODUCT(--(COUNTIF(tbl_Embarques[Num_Invoice],tbl_Recebimentos[Num_Invoice])=0))", "Corrigir o número da invoice."),
     ("DQ11", "Pedidos Embarcado/Liquidado sem registro de embarque", '=SUMPRODUCT(((tbl_Pedidos[Status]="Embarcado")+(tbl_Pedidos[Status]="Liquidado"))*(COUNTIF(tbl_Embarques[ID_Pedido],tbl_Pedidos[ID_Pedido])=0))', "Lançar o embarque em EMBARQUES."),
     ("DQ12", "Perdidos/Cancelados sem motivo", '=COUNTIFS(tbl_Pedidos[Status],"Perdido",tbl_Pedidos[Motivo_Perda],"")+COUNTIFS(tbl_Pedidos[Status],"Cancelado",tbl_Pedidos[Motivo_Perda],"")', "Informar Motivo_Perda."),
+    ("DQ13", "Itens sem taxa de câmbio para conversão", '=COUNTIFS(tbl_PedidoItens[Calc_Valor_Liquido],">0",tbl_PedidoItens[Calc_Valor_USD],0)', "Cadastrar a taxa média do mês em CAMBIO."),
 ]
 r += 1
 lin_regra0 = r
@@ -334,7 +344,7 @@ for cod, desc, formula, acao in REGRAS:
 ws.conditional_formatting.add(f"E{lin_regra0}:E{r - 1}", FormulaRule(formula=[f"D{lin_regra0}=0"], fill=FILL_OK))
 ws.conditional_formatting.add(f"E{lin_regra0}:E{r - 1}", FormulaRule(formula=[f"D{lin_regra0}>0"], fill=FILL_ERRO))
 r += 1
-ws.cell(row=r, column=2, value="As mesmas regras são reaplicadas no Power Query (consulta qQualidadeDados) e publicadas na página Governança do Power BI.").font = F_SUB
+ws.cell(row=r, column=2, value="Lista registro a registro: python scripts/validar_planilha.py <arquivo.xlsx>. As mesmas regras existem no Power Query (fOcorrenciasQualidade), se o Power BI for usado.").font = F_SUB
 
 # ---------------------------------------------------------------- LEIA-ME
 ws = wb["LEIA-ME"]
@@ -346,10 +356,10 @@ ws.column_dimensions["C"].width = 18
 ws.column_dimensions["D"].width = 96
 ws["B2"] = "Export Intelligence · Account Sales"
 ws["B2"].font = Font(name="Segoe UI", size=22, bold=True, color=AZUL)
-ws["B3"] = ("Sistema de gestão de exportações. Excel = interface operacional · Power Query = motor de tratamento · "
-            "Power BI = inteligência gerencial.")
+ws["B3"] = ("Sistema de gestão de exportações hospedado no Excel: tabelas relacionadas (base) · colunas Calc_* (tratamento) · "
+            "PAINEL, OPERACAO e CONTROLE (gestão). Python gera a estrutura e valida a base; Power BI é opcional.")
 ws["B3"].font = F_SUB
-ws["B4"] = f"Versão da estrutura 1.0.0 · gerado em {date.today():%d/%m/%Y}" + (" · estrutura vazia" if VAZIO else " · contém DADOS FICTÍCIOS de demonstração")
+ws["B4"] = f"Versão da estrutura 2.0.0 · gerado em {date.today():%d/%m/%Y}" + (" · estrutura vazia" if VAZIO else " · contém DADOS FICTÍCIOS de demonstração")
 ws["B4"].font = F_SUB
 
 r = 6
@@ -357,11 +367,13 @@ ws.cell(row=r, column=2, value="Regras de uso").font = F_H2
 REGRAS_USO = [
     "1. Cada aba contém UMA tabela Excel (tbl_*). Digite sempre dentro da tabela: a linha nova herda validações e fórmulas.",
     "2. Não renomeie, não reordene e não insira colunas no meio das tabelas. O layout é um contrato com o Power Query e o ERP (aba DICIONARIO).",
-    "3. Colunas com cabeçalho cinza (Calc_*) são calculadas — não digite nelas. O Power BI não as usa; elas existem para conferência.",
+    "3. Colunas com cabeçalho cinza (Calc_*) são o tratamento dos dados (câmbio, status, aging…): não digite nelas. Elas alimentam os painéis.",
     "4. Use as listas suspensas: os valores válidos vivem na aba LISTAS e nos cadastros (CAD_*). Para um valor novo, cadastre primeiro.",
     "5. IDs são únicos e nunca reaproveitados. Pedido cancelado continua na base com Status = Cancelado (não apague linhas).",
     "6. Mudou um status, data prometida ou preço? A macro de auditoria grava o antes/depois em LOG_AUDITORIA (versão .xlsm).",
-    "7. Antes de publicar, confira a aba CONTROLE: todas as regras de qualidade devem estar em ✔ OK.",
+    "7. Antes de fechar o arquivo, confira a aba CONTROLE: todas as regras de qualidade devem estar em ✔ OK.",
+    "9. Painéis: escolha ano, mês, região, AM, família e moeda nas células amarelas do PAINEL. A OPERACAO usa os mesmos filtros.",
+    "10. A data de referência de tudo (atrasos, aging, posição) é DataCorte, na aba PARAMETROS.",
     "8. HIST_SNAPSHOT e LOG_AUDITORIA são somente-inclusão (append-only). Não edite nem apague linhas dessas abas.",
 ]
 for t in REGRAS_USO:
@@ -377,13 +389,16 @@ for j, h in enumerate(["Aba", "Camada", "Conteúdo"]):
     c.fill = PatternFill("solid", fgColor=AZUL)
 NOME_CAMADA = {M.OPERACIONAL: "Operacional", M.CADASTRO: "Cadastro", M.APOIO: "Apoio", M.GOVERNANCA: "Governança"}
 vistas = set()
-mapa = [("CONTROLE", "Controle", "Indicadores operacionais e regras de qualidade de dados (DQ01–DQ12).", AZUL)]
+mapa = [("PAINEL", "Gestão", "Painel executivo com filtros: receita × ano anterior × meta, AMs, famílias, regiões, top 10 clientes.", AZUL),
+        ("OPERACAO", "Gestão", "Pipeline por estágio, carteira por mês, clientes por situação, OTD mensal e aging de recebíveis.", AZUL),
+        ("CONTROLE", "Gestão", "Indicadores operacionais e regras de qualidade de dados (DQ01–DQ13).", AZUL)]
 for ent in M.ENTIDADES.values():
     if ent["aba"] in vistas:
         continue
     vistas.add(ent["aba"])
     desc = ent["descricao"] if ent["aba"] != "LISTAS" else "Tabelas de apoio às listas suspensas (status, incoterms, moedas, modais, condições de pagamento…)."
     mapa.append((ent["aba"], NOME_CAMADA[ent["camada"]], desc, COR_CAMADA[ent["camada"]]))
+mapa.append(("AUX_PAINEL", "Apoio", "Listas dos filtros e indicadores nomeados (k_*) com a regra de cálculo de cada um.", COR_CAMADA[M.APOIO]))
 mapa.append(("DICIONARIO", "Governança", "Dicionário de dados: todas as colunas, tipos, obrigatoriedade e regras.", COR_CAMADA[M.GOVERNANCA]))
 for aba, camada, desc, cor in mapa:
     r += 1
@@ -401,7 +416,7 @@ ws.cell(row=r, column=2, value="Fluxo de status do pedido").font = F_H2
 r += 1
 ws.cell(row=r, column=2, value="Oportunidade → Proposta → Confirmado → Em Produção → Embarcado → Liquidado   (saídas: Perdido, Cancelado)").font = F_TXT
 r += 1
-ws.cell(row=r, column=2, value="Receita exportada = valor das invoices na data de embarque (BL). Carteira = Confirmado + Em Produção. Pipeline ponderado = valor × probabilidade do status.").font = F_SUB
+ws.cell(row=r, column=2, value="Receita exportada = valor da mercadoria dos pedidos Embarcado/Liquidado, na data de embarque (BL). Carteira = Confirmado + Em Produção. Pipeline ponderado = valor × probabilidade do status.").font = F_SUB
 
 # ---------------------------------------------------------------- DICIONARIO
 ws = wb["DICIONARIO"]
@@ -414,7 +429,7 @@ for ent in M.ENTIDADES.values():
         dic.append([ent["tabela"], ent["aba"], f"ei.{ent['view_erp']}", c["nome"], c["tipo"], "Sim" if c["obrig"] else "Não",
                     "PK" if c["chave"] else "", c["lista"] or (c["valida"] or ""), c["desc"]])
     for nome_, tipo, formula, _l in ent["calc"]:
-        dic.append([ent["tabela"], ent["aba"], "— (não exportar)", nome_, tipo, "Calculada", "", "fórmula", "Coluna de conferência calculada na planilha; ignorada pelo Power Query."])
+        dic.append([ent["tabela"], ent["aba"], "— (não exportar)", nome_, tipo, "Calculada", "", "fórmula", M.CALC_DESC.get(nome_, "Tratamento calculado na planilha (alimenta os painéis).")])
 for j, h in enumerate(cab):
     ws.cell(row=1, column=j + 1, value=h)
     ws.column_dimensions[get_column_letter(j + 1)].width = larg[j]
@@ -426,11 +441,14 @@ t.tableStyleInfo = TableStyleInfo(name="TableStyleLight9", showRowStripes=True)
 ws.add_table(t)
 ws.freeze_panes = "E2"
 
+# ---------------------------------------------------------------- painéis nativos (PAINEL, OPERACAO, AUX_PAINEL)
+build_paineis.construir(wb)
+
 # ---------------------------------------------------------------- finalização
 for ws in wb.worksheets:
     for row in ws.iter_rows(min_row=1, max_row=1):
         for c in row:
-            if c.value and ws.title not in ("LEIA-ME", "CONTROLE"):
+            if c.value and ws.title not in ("LEIA-ME", "CONTROLE", "PAINEL", "OPERACAO", "AUX_PAINEL"):
                 c.alignment = Alignment(vertical="center")
 wb.calculation.fullCalcOnLoad = True
 wb.active = 0

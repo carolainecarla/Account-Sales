@@ -132,7 +132,7 @@ footer { padding: 0 24px 24px; color: var(--ink-2); font-size: 12px; }
 <header class="topo">
   <div class="marca">
     <h1>Export Intelligence <span>· Account Sales</span></h1>
-    <p>Gestão de exportações — Excel (operação) · Power Query (tratamento) · Power BI (inteligência)</p>
+    <p>Gestão de exportações — base e painéis no Excel · relatório gerado em Python a partir da planilha</p>
   </div>
   <div class="dir">
     <span class="selo">Dados até <b id="selo-corte"></b></span>
@@ -157,7 +157,7 @@ footer { padding: 0 24px 24px; color: var(--ink-2); font-size: 12px; }
 <script>
 "use strict";
 // =====================================================================================
-// Dados (gerados por scripts/build_dashboard.py com as mesmas regras do Power Query)
+// Dados (gerados por scripts/build_dashboard.py com as mesmas regras das colunas Calc_* da planilha)
 // =====================================================================================
 const RAW = JSON.parse(document.getElementById("dados").textContent);
 const linhas = (t) => t.r.map((r) => Object.fromEntries(t.c.map((c, i) => [c, r[i]])));
@@ -900,8 +900,9 @@ document.getElementById("btn-tema").addEventListener("click", () => {
 document.getElementById("selo-corte").textContent = dataBR(CORTE);
 document.getElementById("selo-fonte").textContent = RAW.meta.fonte;
 document.getElementById("rodape").textContent =
-  `Protótipo da camada Power BI gerado em ${dataBR(RAW.meta.gerado.slice(0, 10))} a partir da planilha operacional (estrutura v${RAW.meta.versao}). ` +
-  "Valores convertidos pela taxa média mensal. Receita = mercadoria embarcada (sem frete/seguro). Todos os dados são fictícios.";
+  `Relatório gerado em ${dataBR(RAW.meta.gerado.slice(0, 10))} a partir da planilha operacional (estrutura v${RAW.meta.versao}). ` +
+  "Valores convertidos pela taxa média mensal. Receita = mercadoria embarcada (sem frete/seguro)." +
+  (RAW.meta.fonte.includes("fictícios") ? " Todos os dados são fictícios." : "");
 
 function desenhar() {
   esconderTip();

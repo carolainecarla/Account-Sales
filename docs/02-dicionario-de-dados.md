@@ -3,7 +3,7 @@
 > Gerado por `scripts/build_docs.py` a partir de `scripts/modelo.py` — **não editar à mão**.
 > O mesmo contrato vale para a tabela Excel `tbl_<Entidade>` e para a view do ERP `ei.vw_<Entidade>`.
 
-Legenda: **PK** = chave primária · **Obr.** = obrigatória · `lst_*` = lista suspensa (nome definido na planilha).
+Legenda: **PK** = chave primária · **Obr.** = obrigatória · `lst_*` = lista suspensa (nome definido na planilha) · **calculada** = coluna `Calc_*` (tratamento feito por fórmula na planilha; não digitar, não exportar para o ERP).
 
 | Entidade | Aba | Camada | Dono | Descrição |
 |---|---|---|---|---|
@@ -22,6 +22,7 @@ Legenda: **PK** = chave primária · **Obr.** = obrigatória · `lst_*` = lista 
 | [`tbl_Moedas`](#tbl_moedas) | LISTAS | Apoio (listas) | Comex | Moedas aceitas. |
 | [`tbl_Modais`](#tbl_modais) | LISTAS | Apoio (listas) | Comex | Modais de transporte. |
 | [`tbl_CondPagto`](#tbl_condpagto) | LISTAS | Apoio (listas) | Comex | Condições de pagamento. |
+| [`tbl_Familias`](#tbl_familias) | LISTAS | Apoio (listas) | Comex | Famílias de produto (nível 1 da hierarquia). |
 | [`tbl_Canais`](#tbl_canais) | LISTAS | Apoio (listas) | Comex | Canais de venda. |
 | [`tbl_Segmentos`](#tbl_segmentos) | LISTAS | Apoio (listas) | Comex | Segmentos de cliente. |
 | [`tbl_Regioes`](#tbl_regioes) | LISTAS | Apoio (listas) | Comex | Regiões comerciais. |
@@ -60,9 +61,19 @@ Aba `PEDIDOS` · view ERP `ei.vw_Pedidos` · camada Operacional
 | `Alterado_Por` | texto |  |  | Último usuário a alterar. |
 | `Alterado_Em` | datahora |  |  | Data/hora da última alteração. |
 | `Versao` | inteiro |  |  | Contador de alterações do registro. |
-| `Calc_Cliente` | texto |  | calculada | Conferência na planilha (ignorada pelo Power Query). |
-| `Calc_Valor_Total` | moeda |  | calculada | Conferência na planilha (ignorada pelo Power Query). |
-| `Calc_Dias_Atraso` | inteiro |  | calculada | Conferência na planilha (ignorada pelo Power Query). |
+| `Calc_Cliente` | texto |  | calculada | Nome fantasia do cliente. |
+| `Calc_AM` | texto |  | calculada | Nome do Account Manager (filtro dos painéis). |
+| `Calc_Regiao` | texto |  | calculada | Região comercial do país do cliente (filtro dos painéis). |
+| `Calc_Grupo` | texto |  | calculada | Grupo do status: Pipeline, Carteira, Realizado ou Perdido. |
+| `Calc_Probabilidade` | percentual |  | calculada | Probabilidade do status (pipeline ponderado). |
+| `Calc_Data_Embarque` | data0 |  | calculada | Primeiro embarque lançado para o pedido (vazio = não embarcou). |
+| `Calc_Data_Referencia` | data0 |  | calculada | Data que posiciona o valor no tempo: embarque (realizado), previsão (carteira) ou data do pedido (pipeline/perdas). |
+| `Calc_Taxa_BRL` | taxa |  | calculada | BRL por unidade da moeda no mês da data de referência (última taxa conhecida se faltar o mês). |
+| `Calc_Fator_USD` | taxa |  | calculada | Multiplicador para converter a moeda em USD no mês da data de referência. |
+| `Calc_Valor_Total` | moeda |  | calculada | Soma dos itens do pedido na moeda do pedido. |
+| `Calc_Valor_USD` | moeda |  | calculada | Valor convertido em USD. |
+| `Calc_Valor_BRL` | moeda |  | calculada | Valor convertido em BRL. |
+| `Calc_Dias_Atraso` | inteiro |  | calculada | Dias de atraso da carteira em relação à previsão de embarque (na data de corte). |
 
 ## tbl_PedidoItens
 
@@ -78,9 +89,22 @@ Aba `PEDIDO_ITENS` · view ERP `ei.vw_PedidoItens` · camada Operacional
 | `Preco_Unitario` | moeda | ✔ | > 0 | Preço por unidade comercial, na moeda do pedido. |
 | `Desconto_Pct` | percentual |  | 0% a 30% | Desconto comercial concedido (0% a 30%). |
 | `Lote_Producao` | texto |  |  | Lote de produção alocado. |
-| `Calc_Produto` | texto |  | calculada | Conferência na planilha (ignorada pelo Power Query). |
-| `Calc_Valor_Liquido` | moeda |  | calculada | Conferência na planilha (ignorada pelo Power Query). |
-| `Calc_Peso_kg` | decimal |  | calculada | Conferência na planilha (ignorada pelo Power Query). |
+| `Calc_Produto` | texto |  | calculada | Descrição do produto. |
+| `Calc_Familia` | texto |  | calculada | Família do produto (filtro dos painéis). |
+| `Calc_Valor_Liquido` | moeda |  | calculada | Quantidade × preço × (1 − desconto), na moeda do pedido. |
+| `Calc_Peso_kg` | decimal |  | calculada | Peso líquido do item (quantidade × kg por unidade). |
+| `Calc_Custo_USD` | moeda |  | calculada | Custo padrão do item em USD (base da margem estimada). |
+| `Calc_Lin_Pedido` | inteiro |  | calculada | Posição do pedido em tbl_Pedidos (0 = pedido inexistente). Técnica: evita repetir buscas. |
+| `Calc_ID_Cliente` | texto |  | calculada | Cliente do pedido. |
+| `Calc_AM` | texto |  | calculada | Nome do Account Manager (filtro dos painéis). |
+| `Calc_Regiao` | texto |  | calculada | Região comercial do país do cliente (filtro dos painéis). |
+| `Calc_Grupo` | texto |  | calculada | Grupo do status: Pipeline, Carteira, Realizado ou Perdido. |
+| `Calc_Receita` | flag |  | calculada | 1 = conta como receita exportada (pedido Embarcado/Liquidado com embarque lançado). |
+| `Calc_Data_Referencia` | data0 |  | calculada | Data que posiciona o valor no tempo: embarque (realizado), previsão (carteira) ou data do pedido (pipeline/perdas). |
+| `Calc_Valor_USD` | moeda |  | calculada | Valor convertido em USD. |
+| `Calc_Valor_BRL` | moeda |  | calculada | Valor convertido em BRL. |
+| `Calc_Ponderado_USD` | moeda |  | calculada | Valor USD × probabilidade do status. |
+| `Calc_Ponderado_BRL` | moeda |  | calculada | Valor BRL × probabilidade do status. |
 
 ## tbl_Embarques
 
@@ -106,6 +130,27 @@ Aba `EMBARQUES` · view ERP `ei.vw_Embarques` · camada Operacional
 | `Valor_Seguro` | moeda |  | ≥ 0 | Seguro internacional (CIF/DAP). |
 | `Moeda` | texto | ✔ | `lst_Moeda` | Moeda da invoice. |
 | `Peso_Liquido_kg` | decimal |  | ≥ 0 | Peso líquido embarcado. |
+| `Calc_Lin_Pedido` | inteiro |  | calculada | Posição do pedido em tbl_Pedidos (0 = pedido inexistente). Técnica: evita repetir buscas. |
+| `Calc_ID_Cliente` | texto |  | calculada | Cliente do pedido. |
+| `Calc_Cliente` | texto |  | calculada | Nome fantasia do cliente. |
+| `Calc_AM` | texto |  | calculada | Nome do Account Manager (filtro dos painéis). |
+| `Calc_Regiao` | texto |  | calculada | Região comercial do país do cliente (filtro dos painéis). |
+| `Calc_Data_Prometida` | data0 |  | calculada | 1ª data prometida ao cliente (base do OTD). |
+| `Calc_Atraso_Dias` | inteiro |  | calculada | Data de embarque − data prometida (negativo = antecipado). |
+| `Calc_No_Prazo` | flag |  | calculada | 1 = embarcou até a data prometida + tolerância (PARAMETROS › ToleranciaOTD). |
+| `Calc_Lead_Time` | inteiro |  | calculada | Dias entre o pedido e o embarque. |
+| `Calc_Valor_Invoice` | moeda |  | calculada | Mercadoria + frete + seguro, na moeda da invoice. |
+| `Calc_Taxa_BRL` | taxa |  | calculada | BRL por unidade da moeda no mês da data de referência (última taxa conhecida se faltar o mês). |
+| `Calc_Fator_USD` | taxa |  | calculada | Multiplicador para converter a moeda em USD no mês da data de referência. |
+| `Calc_Invoice_USD` | moeda |  | calculada | Valor da invoice em USD (taxa do mês do embarque). |
+| `Calc_Invoice_BRL` | moeda |  | calculada | Valor da invoice em BRL (taxa do mês do embarque). |
+| `Calc_Recebido` | moeda |  | calculada | Total recebido para a invoice (RECEBIMENTOS). |
+| `Calc_Vencimento` | data0 |  | calculada | Vencimento informado no recebimento ou, se não houver, calculado pela condição de pagamento. |
+| `Calc_Saldo` | moeda |  | calculada | Saldo em aberto da invoice, na moeda da invoice. |
+| `Calc_Saldo_USD` | moeda |  | calculada | Saldo em aberto em USD. |
+| `Calc_Saldo_BRL` | moeda |  | calculada | Saldo em aberto em BRL. |
+| `Calc_Dias_Vencido` | inteiro |  | calculada | Dias de atraso do saldo na data de corte (0 = a vencer ou liquidada). |
+| `Calc_Faixa_Aging` | texto |  | calculada | Faixa: Liquidada, A vencer, 1–30, 31–60, 61–90, > 90 dias. |
 
 ## tbl_Recebimentos
 
@@ -146,7 +191,14 @@ Aba `CAD_CLIENTES` · view ERP `ei.vw_Clientes` · camada Cadastro
 | `Limite_Credito_USD` | moeda |  | ≥ 0 | Limite de crédito aprovado (USD). |
 | `Data_Inicio_Relacionamento` | data |  | data 2015–2035 | Primeiro negócio com a conta. |
 | `Status_Cadastro` | texto | ✔ | `lst_StatusCadastro` | Ativo / Inativo / Bloqueado. |
-| `Calc_Pais` | texto |  | calculada | Conferência na planilha (ignorada pelo Power Query). |
+| `Calc_Pais` | texto |  | calculada | Nome do país. |
+| `Calc_Regiao` | texto |  | calculada | Região comercial do país do cliente (filtro dos painéis). |
+| `Calc_AM` | texto |  | calculada | Nome do Account Manager (filtro dos painéis). |
+| `Calc_Primeiro_Embarque` | data0 |  | calculada | Primeiro embarque da conta. |
+| `Calc_Ultimo_Embarque` | data0 |  | calculada | Último embarque da conta. |
+| `Calc_Situacao` | texto |  | calculada | Bloqueado, Sem compras, Novo (12m), Ativo (≤ 120 dias), Em risco (≤ 365) ou Inativo. |
+| `Calc_Receita_Painel` | moeda |  | calculada | Receita da conta no período e filtros escolhidos no PAINEL. |
+| `Calc_Ordem_Painel` | decimal |  | calculada | Chave de ordenação do top 10 do PAINEL (técnica). |
 
 ## tbl_Produtos
 
@@ -157,7 +209,7 @@ Aba `CAD_PRODUTOS` · view ERP `ei.vw_Produtos` · camada Cadastro
 |---|---|:-:|---|---|
 | `SKU` | texto | ✔ | PK | Código do produto. |
 | `Descricao` | texto | ✔ |  | Descrição comercial. |
-| `Familia` | texto | ✔ |  | Família de produto (nível 1). |
+| `Familia` | texto | ✔ | `lst_Familia` | Família de produto (nível 1). |
 | `Linha` | texto | ✔ |  | Linha de produto (nível 2). |
 | `NCM` | texto | ✔ |  | Classificação fiscal (NCM/SH). |
 | `Unidade` | texto | ✔ |  | Unidade comercial (SC, CX, TB, FD, FLX). |
@@ -190,6 +242,9 @@ Aba `METAS` · view ERP `ei.vw_Metas` · camada Cadastro
 | `ID_AM` | texto | ✔ | `lst_AM` | Account Manager. |
 | `Meta_Receita_USD` | moeda | ✔ | ≥ 0 | Meta de receita exportada (USD). |
 | `Meta_Volume_t` | decimal |  | ≥ 0 | Meta de volume (toneladas). |
+| `Calc_Data_Mes` | data0 |  | calculada | Primeiro dia do mês da meta. |
+| `Calc_AM` | texto |  | calculada | Nome do Account Manager (filtro dos painéis). |
+| `Calc_Meta_BRL` | moeda |  | calculada | Meta convertida em BRL pela taxa do dólar do mês. |
 
 ## tbl_Cambio
 
@@ -272,6 +327,16 @@ Aba `LISTAS` · view ERP `ei.vw_CondPagto` · camada Apoio (listas)
 | `Descricao` | texto | ✔ |  | Descrição. |
 | `Dias` | inteiro | ✔ |  | Prazo em dias a partir do BL. |
 | `Instrumento` | texto | ✔ |  | Instrumento financeiro. |
+
+## tbl_Familias
+
+Famílias de produto (nível 1 da hierarquia).  
+Aba `LISTAS` · view ERP `ei.vw_Familias` · camada Apoio (listas)
+
+| Coluna | Tipo | Obr. | Regra | Descrição |
+|---|---|:-:|---|---|
+| `Familia` | texto | ✔ | PK | Família. |
+| `Descricao` | texto |  |  | Descrição. |
 
 ## tbl_Canais
 

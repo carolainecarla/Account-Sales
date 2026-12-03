@@ -626,8 +626,9 @@ PARAMETROS = [
     ("ERP_Schema", "ei", "Schema das views do contrato de dados"),
     ("MoedaRelatorio", "USD", "Moeda padrão dos relatórios (USD ou BRL)"),
     ("DataCorte", HOJE, "Data de referência para aging, atraso e status"),
+    ("ToleranciaOTD", 0, "Dias de tolerância após a 1ª data prometida para o embarque contar como no prazo (OTD)"),
     ("InicioAnoFiscal", 1, "Mês de início do ano fiscal (1 = janeiro)"),
-    ("VersaoModelo", "1.0.0", "Versão da estrutura (alterar a cada mudança de layout)"),
+    ("VersaoModelo", "2.0.0", "Versão da estrutura (alterar a cada mudança de layout)"),
 ]
 
 TABELAS = OrderedDict(

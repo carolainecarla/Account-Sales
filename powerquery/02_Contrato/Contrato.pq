@@ -147,6 +147,10 @@
         {"Dias", Int64.Type, true},
         {"Instrumento", type text, true}
     },
+    Familias = {
+        {"Familia", type text, true},
+        {"Descricao", type text, false}
+    },
     Canais = {
         {"Canal", type text, true}
     },

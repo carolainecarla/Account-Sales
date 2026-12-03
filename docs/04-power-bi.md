@@ -1,5 +1,10 @@
 # 04 · Power BI: modelo, medidas, relatório e segurança
 
+> **Camada opcional.** A gestão do dia a dia acontece na própria planilha (abas PAINEL, OPERACAO
+> e CONTROLE, ver [06](06-excel-tratamento-e-paineis.md)). Use o Power BI quando precisar de
+> segurança por linha (RLS), distribuição para muitos leitores, volume acima de ~20 mil itens ou
+> dados vindos do ERP. As regras são as mesmas dos indicadores `k_*` da planilha.
+
 ## Modelo estrela
 
 ```mermaid

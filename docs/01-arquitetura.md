@@ -2,62 +2,84 @@
 
 ## Visão geral
 
+**O Excel hospeda a base, o tratamento e o controle.** O Python constrói e confere a planilha.
+O Power Query e o Power BI ficam prontos como camada **opcional**, para quando o volume ou o número
+de usuários pedir, ou quando o ERP entrar.
+
 ```mermaid
 flowchart LR
-    subgraph OP["Excel · camada operacional (SharePoint)"]
-        T1[tbl_Pedidos] --- T2[tbl_PedidoItens]
-        T1 --- T3[tbl_Embarques] --- T4[tbl_Recebimentos]
-        C[(Cadastros<br/>Clientes · Produtos · Equipe<br/>Metas · Câmbio · Países)]
-        L[(Listas<br/>Status · Incoterms · Moedas…)]
-        G[(Governança<br/>HIST_SNAPSHOT · LOG_AUDITORIA)]
+    subgraph XL["Excel (SharePoint) · núcleo do sistema"]
+        direction TB
+        B["BASE<br/>tabelas tbl_* relacionadas<br/>listas e validações"]
+        T["TRATAMENTO<br/>colunas Calc_*<br/>câmbio · status · aging"]
+        G["GESTÃO<br/>PAINEL · OPERACAO · CONTROLE<br/>indicadores k_* (AUX_PAINEL)"]
+        H["GOVERNANÇA<br/>LOG_AUDITORIA · HIST_SNAPSHOT"]
+        B --> T --> G
+        B --> H
     end
-    ERP[(ERP<br/>views ei.vw_*)]
-    subgraph PQ["Power Query · tratamento"]
-        F[fnObterTabela] --> K[fnAplicarContrato] --> S[stg_*] --> M[dimensões e fatos]
-        S --> Q[regras de qualidade<br/>fAuditoria]
+    subgraph PY["Python · automação"]
+        M["modelo.py<br/>contrato de dados"] --> W["build_workbook<br/>gera a estrutura"]
+        V["validar_planilha<br/>qualidade + conferência"]
+        R["build_dashboard<br/>relatório HTML"]
     end
-    subgraph PBI["Power BI · inteligência"]
-        MS[modelo estrela + 78 medidas] --> R[relatório 6 páginas · RLS]
+    W --> XL
+    XL -. leitura .-> V
+    XL -. leitura .-> R
+    subgraph OPC["Opcional"]
+        PQ["Power Query"] --> PBI["Power BI"]
     end
-    OP --> F
-    ERP -. migração por entidade .-> F
-    M --> MS
-    Q --> MS
+    XL -. mesmo contrato .-> PQ
+    ERP[("ERP<br/>views ei.vw_*")] -. futuro .-> PQ
 ```
+
+| Camada | Onde | Papel |
+|---|---|---|
+| **Base** | Tabelas `tbl_*` | Lançamentos e cadastros, com chaves, listas suspensas e validações. |
+| **Tratamento** | Colunas `Calc_*` | Conversão de moeda, data de referência, grupo de status, OTD, vencimento, aging e situação do cliente, por fórmula e linha a linha. |
+| **Gestão** | PAINEL, OPERACAO, CONTROLE | Filtros, cartões, tabelas, gráficos nativos e regras de qualidade. |
+| **Automação** | `scripts/*.py` | Gera a estrutura a partir do contrato, valida a base, gera o relatório HTML e o dicionário. |
+| **Opcional** | `powerquery/`, `powerbi/` | O mesmo contrato num modelo Power BI, com RLS e migração para o ERP. |
+
+Detalhes da camada Excel: [06 · Excel: tratamento e painéis](06-excel-tratamento-e-paineis.md).
 
 ## Princípios de projeto
 
 | Princípio | Como foi aplicado |
 |---|---|
-| **Uma fonte de verdade para a estrutura** | `scripts/modelo.py` descreve cada entidade: colunas, tipo, obrigatoriedade, lista, regra e descrição. Dele saem a planilha, o contrato do Power Query, o staging e o dicionário. |
-| **Tabelas, não abas** | Cada aba operacional tem uma única Tabela do Excel (`tbl_*`) que começa em A1. Não há células soltas, totais no meio dos dados nem linhas em branco. O Power Query lê a *tabela*, não o intervalo. |
+| **Uma fonte de verdade para a estrutura** | `scripts/modelo.py` descreve cada entidade: colunas, tipo, obrigatoriedade, lista, regra, descrição e fórmulas `Calc_*`. Dele saem a planilha, o dicionário e o contrato do Power Query. |
+| **Tabelas, não abas** | Cada aba operacional tem uma única Tabela do Excel (`tbl_*`) que começa em A1. Não há células soltas, totais no meio dos dados nem linhas em branco. As fórmulas usam referências estruturadas (`tbl_Pedidos[Status]`), nunca intervalos fixos. |
+| **Digitado separado do calculado** | Colunas digitadas à esquerda; colunas `Calc_*` à direita, com cabeçalho cinza, comentário e fórmula que se replica sozinha nas linhas novas. |
 | **Chaves explícitas** | `ID_Pedido`, `ID_Cliente`, `SKU`, `ID_AM`, `Num_Invoice`. Os relacionamentos são feitos por chave e nunca por nome. |
-| **Validar na entrada e conferir na saída** | Na planilha: listas, unicidade, faixas e datas coerentes. No Power Query: contrato de colunas e tipos mais 14 regras de qualidade que listam registro por registro. |
-| **Separar fato de cadastro** | Movimento (pedidos, embarques, recebimentos) fica separado de cadastro (clientes, produtos, metas, câmbio). As listas de apoio ficam numa aba própria. |
+| **Validar na entrada e conferir na saída** | Na planilha: listas, unicidade, faixas e datas coerentes, mais as 13 regras da aba CONTROLE. No Python: contrato, tipos e 14 regras com a lista de registros. |
+| **Regra com nome** | Todo indicador dos painéis é um nome `k_*` na AUX_PAINEL, com a regra escrita ao lado. Cartões e tabelas apenas referenciam esses nomes. |
+| **Duas implementações que se conferem** | As regras existem em fórmulas (Excel) e em Python. `validar_planilha.py` compara os dois resultados. |
 | **Histórico ≠ estado atual** | A planilha guarda o estado atual. `HIST_SNAPSHOT` guarda fotografias periódicas da carteira, e `LOG_AUDITORIA` guarda cada alteração campo a campo. |
-| **Fonte trocável** | Todo acesso a dados passa por `fnObterTabela(entidade)`. Para mudar de Excel para ERP, altera-se um parâmetro, não as consultas. |
-| **Cálculo uma vez, no lugar certo** | Conversão de moeda, datas de referência e aging ficam no Power Query (por linha). Agregações e inteligência de tempo ficam no DAX. As colunas `Calc_*` da planilha servem só para conferência visual e são ignoradas pelo modelo. |
+| **Fonte trocável** | O mesmo contrato vale para as views do ERP. A camada opcional Power Query já lê Excel ou ERP por entidade. |
 
-## Camada operacional (Excel)
+## Abas da planilha
 
 | Aba | Tabela | Camada | Observação |
 |---|---|---|---|
-| LEIA-ME | — | — | Regras de uso, fluxo do pedido, contatos |
-| CONTROLE | — | — | 8 KPIs e 12 checagens de qualidade (DQ01–DQ12) por fórmula, recalculadas ao abrir |
+| LEIA-ME | — | — | Regras de uso, mapa das abas com links, fluxo do pedido |
+| PAINEL | — | Gestão | Painel executivo com filtros (ano, mês, região, AM, família, moeda) |
+| OPERACAO | — | Gestão | Pipeline por estágio, carteira por mês, clientes por situação, OTD, aging |
+| CONTROLE | — | Gestão | 8 KPIs operacionais e 13 regras de qualidade (DQ01–DQ13) |
 | PEDIDOS | `tbl_Pedidos` | Operacional | Cabeçalho, do pipeline à liquidação; colunas de controle (Criado/Alterado/Versão) |
-| PEDIDO_ITENS | `tbl_PedidoItens` | Operacional | Itens; `Calc_Valor_Liquido` e `Calc_Peso_kg` para conferência |
-| EMBARQUES | `tbl_Embarques` | Operacional | Uma linha por invoice/embarque |
+| PEDIDO_ITENS | `tbl_PedidoItens` | Operacional | Itens (base da receita, volume e margem) |
+| EMBARQUES | `tbl_Embarques` | Operacional | Uma linha por invoice/embarque; OTD e contas a receber calculados |
 | RECEBIMENTOS | `tbl_Recebimentos` | Operacional | Liquidação de câmbio por invoice (aceita parcial) |
 | CAD_CLIENTES, CAD_PRODUTOS, CAD_EQUIPE, CAD_PAISES | `tbl_*` | Cadastro | Dados mestres |
 | METAS, CAMBIO | `tbl_Metas`, `tbl_Cambio` | Cadastro | Meta mensal por AM; taxa média mensal |
-| LISTAS | 11 tabelas | Apoio | Alimentam as listas suspensas (nomes `lst_*`) |
-| PARAMETROS | `tbl_Parametros` | Apoio | Data de corte, versão do modelo |
+| LISTAS | 12 tabelas | Apoio | Alimentam as listas suspensas (nomes `lst_*`), inclusive famílias de produto |
+| PARAMETROS | `tbl_Parametros` | Apoio | Data de corte, tolerância do OTD, versão do modelo |
 | HIST_SNAPSHOT, LOG_AUDITORIA | `tbl_*` | Governança | Protegidas; gravadas só por macro ou script |
+| AUX_PAINEL | — | Apoio | Listas dos filtros e indicadores `k_*` com a regra de cálculo |
 | DICIONARIO | — | — | Dicionário de dados embutido na planilha |
 
-As abas têm cores por camada: azul = operacional, verde = cadastro, cinza = apoio, roxo = governança.
+As abas têm cores por camada: azul escuro = gestão, azul = operacional, verde = cadastro,
+cinza = apoio, roxo = governança.
 
-## Camada de tratamento (Power Query)
+## Camada opcional: Power Query
 
 | Grupo | Consultas | Carrega no modelo? |
 |---|---|---|
@@ -82,7 +104,7 @@ As abas têm cores por camada: azul = operacional, verde = cadastro, cinza = apo
 a qualquer tabela, a partir da data de referência. Todos os fatos ficam em **moeda original,
 USD e BRL**.
 
-## Camada de inteligência (Power BI)
+## Camada opcional: Power BI
 
 Modelo estrela com 7 dimensões e 5 fatos, mais 3 tabelas de governança. Os detalhes estão em
 [04 · Power BI](04-power-bi.md).
@@ -96,4 +118,6 @@ Modelo estrela com 7 dimensões e 5 fatos, mais 3 tabelas de governança. Os det
 | OTD contra a **1ª data prometida** (`Data_Prevista_Original`) | Contra a previsão atual | Reprogramar a data não pode "limpar" o atraso. |
 | Metas **por AM × mês** | Meta por cliente/produto | Reflete como a meta é negociada. Com filtro de cliente ou família, o atingimento fica em branco em vez de mostrar um número enganoso. |
 | Auditoria em **duas fontes** (log + diff de snapshots) | Só VBA | O VBA não roda na Web nem captura mudanças feitas no ERP. O diff de snapshots cobre os dois casos. |
-| Colunas `Calc_*` **na planilha, ignoradas no modelo** | Calcular só no Power BI | O usuário confere o valor do pedido na hora, e o modelo continua com uma única regra de cálculo. |
+| **Tratamento por fórmula na própria planilha** (`Calc_*`) | Power Query como motor principal | Não depende de atualizar consultas: o número muda no momento do lançamento, inclusive na Web e em coautoria. O Power Query fica para volumes maiores e para o ERP. |
+| Painéis com **fórmulas e gráficos nativos** | Tabelas dinâmicas | Fórmulas recalculam sozinhas (tabela dinâmica precisa de "Atualizar"), aceitam regras como a meta pro-rata e ficam legíveis na AUX_PAINEL. |
+| Funções compatíveis (`SUMIFS`, `INDEX/MATCH`, `MAXIFS`) | Matrizes dinâmicas (`FILTER`, `LET`) | Funcionam no Excel 2019+, no Excel para a Web e no LibreOffice, que foi usado nos testes automáticos. |

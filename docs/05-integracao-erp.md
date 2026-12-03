@@ -33,7 +33,7 @@ Para cada entidade migrada, o time do ERP publica uma view **`<pERP_Schema>.vw_<
 | Obrigatórias | As colunas marcadas ✔ precisam existir. Sem elas, a atualização falha e diz qual coluna falta. |
 | Domínios | Status, Incoterm, Moeda, Modal, Cond_Pagto, Canal e Segmento usam **os mesmos códigos** das listas da planilha. Faça o de-para na view. |
 | Chaves | `ID_Pedido`, `ID_Cliente`, `SKU`, `ID_AM`, `Num_Invoice` são estáveis e únicos. Se o ERP usa chave numérica, converta-a em texto na view. |
-| Colunas `Calc_*` | Não fazem parte do contrato e não devem ser publicadas. |
+| Colunas `Calc_*` | Não fazem parte do contrato e não devem ser publicadas. Na planilha elas são o tratamento por fórmula; com o ERP, o mesmo tratamento é feito pelo Power Query (ou pela própria view, se preferir). |
 | Permissão | Usuário técnico **somente leitura**, com `SELECT` apenas no schema `ei`. |
 
 **Exemplo de view (SQL Server):**
