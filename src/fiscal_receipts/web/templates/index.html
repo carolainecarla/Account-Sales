@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="kpis">
+  {% for st in ["FOUND","NOT_FOUND","MISSING","FAILED","PENDING"] %}
+  <div class="card kpi"><span class="badge {{ st }}">{{ STATUS_LABEL[st] }}</span><b>{{ totals.get(st, 0) }}</b></div>
+  {% endfor %}
+</div>
+
+{% if alerts.missing or alerts.failed or alerts.expiring_certificates %}
+<div class="card">
+  <h2>Alertas</h2>
+  <table>
+    <tr><th>Tipo</th><th>Empresa</th><th>Detalhe</th></tr>
+    {% for c, j in alerts.missing %}
+    <tr><td><span class="badge MISSING">Ausente</span></td><td><a href="/empresas/{{ c.cnpj }}">{{ c.name }}</a></td>
+        <td>{{ Obligation(j.obligation).label }} — {{ j.period }} (prazo {{ j.deadline.strftime('%d/%m/%Y') if j.deadline }})</td></tr>
+    {% endfor %}
+    {% for c, j in alerts.failed %}
+    <tr><td><span class="badge FAILED">Erro</span></td><td><a href="/empresas/{{ c.cnpj }}">{{ c.name }}</a></td>
+        <td>{{ Obligation(j.obligation).label }} — {{ j.period }}: <span class="muted">{{ j.last_error }}</span></td></tr>
+    {% endfor %}
+    {% for cert in alerts.expiring_certificates %}
+    <tr><td><span class="badge FAILED">Certificado</span></td><td class="mono">{{ cert.owner_ref }}</td>
+        <td>vence em {{ cert.not_after.strftime('%d/%m/%Y') }} ({{ (cert.not_after - now()).days }} dias)</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Carteira</h2>
+  <table>
+    <tr><th>Empresa</th><th>CNPJ</th><th>Obrigações</th><th>Autenticação</th><th>Situação</th></tr>
+    {% for c in companies %}
+    {% set cc = counts[c.id] %}
+    <tr>
+      <td><a href="/empresas/{{ c.cnpj }}">{{ c.name }}</a>{% if not c.active %} <span class="muted">(inativa)</span>{% endif %}</td>
+      <td class="mono">{{ c.cnpj|cnpj }}</td>
+      <td>{{ c.obligations.replace(',', ', ') }}</td>
+      <td>{{ 'Procurador: ' ~ c.procurador_alias if c.auth_mode == 'PROCURADOR' else 'A1 próprio' }}</td>
+      <td>{% for st in ["FOUND","NOT_FOUND","MISSING","FAILED","PENDING"] %}{% if cc.get(st) %}<span class="badge {{ st }}">{{ cc.get(st) }}</span> {% endif %}{% endfor %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">Nenhuma empresa cadastrada. Use <span class="mono">fra empresa add</span> ou <span class="mono">fra empresa import-csv</span>.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

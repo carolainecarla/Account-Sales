@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h1>Certificados no cofre</h1>
+  <p class="muted">Somente metadados. O conteúdo do PFX e a senha nunca são exibidos.</p>
+  <table>
+    <tr><th>Referência</th><th>Titular</th><th>Emissor</th><th>Validade</th><th>Último uso</th><th>Impressão digital (SHA-256)</th></tr>
+    {% for c in certs %}
+    {% set days = (c.not_after - now()).days %}
+    <tr>
+      <td class="mono">{{ c.owner_ref }}</td>
+      <td>{{ c.subject_cn }}{% if c.cert_cnpj %}<br><span class="mono">{{ c.cert_cnpj|cnpj }}</span>{% endif %}</td>
+      <td>{{ c.issuer_cn }}</td>
+      <td><span class="badge {{ 'MISSING' if days < 0 else ('FAILED' if days <= warn_days else 'FOUND') }}">{{ c.not_after.strftime('%d/%m/%Y') }} ({{ days }} d)</span></td>
+      <td>{{ c.last_used_at.strftime('%d/%m/%Y %H:%M') if c.last_used_at else '—' }}</td>
+      <td class="mono">{{ c.fingerprint_sha256[:16] }}…</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">Nenhum certificado. Use <span class="mono">fra cert import</span>.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

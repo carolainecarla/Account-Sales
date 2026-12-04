@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ company.name }} — Recibos{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>{{ company.name }}</h1>
+  <div class="muted mono">{{ company.cnpj|cnpj }}</div>
+  <p>Autenticação: {{ 'Procurador (' ~ company.procurador_alias ~ ')' if company.auth_mode == 'PROCURADOR' else 'Certificado A1 da empresa' }}
+  {% if cert %} — válido até <b>{{ cert.not_after.strftime('%d/%m/%Y') }}</b>{% else %} — <span class="badge FAILED">sem certificado no cofre</span>{% endif %}
+  {% if company.dominio_linked %}<br>Domínio: {{ company.dominio_status }}{% endif %}</p>
+</div>
+
+{% for obligation, jobs in by_obligation.items() %}
+<div class="card">
+  <h2>{{ Obligation(obligation).label }}</h2>
+  <div class="grid">
+    {% for j in jobs %}
+    <div class="cell {{ j.status }}" title="{{ STATUS_LABEL[j.status] }}{% if j.last_error %}: {{ j.last_error }}{% elif j.last_message %}: {{ j.last_message }}{% endif %}">
+      <b>{{ j.period }}</b><br>{{ STATUS_LABEL[j.status] }}
+      {% if j.status in ['FAILED', 'MISSING'] %}
+      <form method="post" action="/jobs/{{ j.id }}/retry"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Reconsultar</button></form>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endfor %}
+
+<div class="card">
+  <h2>Recibos e arquivos</h2>
+  <table>
+    <tr><th>Período</th><th>Obrigação</th><th>Tipo</th><th>Nº recibo</th><th>Arquivo</th><th>Fonte</th><th>Obtido em</th></tr>
+    {% for r in receipts %}
+    <tr><td>{{ r.period }}</td><td>{{ Obligation(r.obligation).label }}</td><td>{{ r.kind }}</td>
+        <td class="mono">{{ r.receipt_number or '—' }}</td>
+        <td><a href="/recibos/{{ r.id }}/download">{{ r.filename }}</a> <span class="muted">({{ (r.size/1024)|round(1) }} KB)</span></td>
+        <td>{{ r.source }}</td><td>{{ r.fetched_at.strftime('%d/%m/%Y %H:%M') }}</td></tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">Nenhum recibo obtido ainda.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

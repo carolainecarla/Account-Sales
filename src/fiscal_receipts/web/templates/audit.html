@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h1>Trilha de auditoria</h1>
+  {% if chain_ok %}<span class="badge FOUND">Cadeia de hashes íntegra</span>
+  {% else %}<span class="badge MISSING">Cadeia inconsistente a partir do evento #{{ chain_bad }}</span>{% endif %}
+  <table style="margin-top:12px">
+    <tr><th>#</th><th>Quando (UTC)</th><th>Quem</th><th>Ação</th><th>Alvo</th><th>Detalhe</th></tr>
+    {% for e in events %}
+    <tr><td>{{ e.id }}</td><td>{{ e.at.strftime('%d/%m/%Y %H:%M:%S') }}</td><td>{{ e.actor }}</td><td class="mono">{{ e.action }}</td>
+        <td class="mono">{{ e.target }}</td><td class="mono muted">{{ e.detail }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

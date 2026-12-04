@@ -1,0 +1,325 @@
+"""Linha de comando ``fra``."""
+
+from __future__ import annotations
+
+import getpass
+import json
+import logging
+import os
+import signal
+import sys
+import threading
+from pathlib import Path
+
+import click
+from sqlalchemy import select
+
+from . import audit
+from . import cnpj as cnpj_mod
+from .bootstrap import AppContext, build_context
+from .companies import check_dominio, import_csv, link_dominio, upsert_company
+from .config import load_settings
+from .db import Company
+from .domain import AuthMode, Obligation
+from .security.pfx import InvalidCertificate
+from .security.vault import (
+    LocalEncryptedStore,
+    decode_master_key,
+    generate_master_key,
+    owner_ref_for_cnpj,
+    owner_ref_for_procurador,
+)
+from .web.auth import hash_password
+
+
+def _actor() -> str:
+    return f"cli:{getpass.getuser()}"
+
+
+def _ctx() -> AppContext:
+    try:
+        return build_context(actor=_actor())
+    except Exception as exc:  # noqa: BLE001
+        raise click.ClickException(str(exc)) from exc
+
+
+@click.group()
+@click.option("-v", "--verbose", is_flag=True)
+def main(verbose: bool) -> None:
+    """Automatizador de recibos de obrigações acessórias (SPED, ECD, ECF, EFD-Reinf)."""
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+# ---------------------------------------------------------------- utilitários
+
+
+@main.command("gen-master-key")
+def gen_master_key() -> None:
+    """Gera uma chave mestra AES-256 (base64) para o cofre local."""
+    click.echo(generate_master_key())
+    click.echo("Guarde-a num gerenciador de segredos/KMS e entregue via FRA_MASTER_KEY_FILE.", err=True)
+
+
+@main.command("hash-password")
+@click.argument("username")
+def hash_pw(username: str) -> None:
+    """Gera a entrada usuario:hash para FRA_DASHBOARD_USERS."""
+    pw = click.prompt("Senha", hide_input=True, confirmation_prompt=True)
+    if len(pw) < 12:
+        raise click.ClickException("use ao menos 12 caracteres")
+    click.echo(f"{username}:{hash_password(pw)}")
+
+
+@main.command("init-db")
+def init_db_cmd() -> None:
+    """Cria as tabelas."""
+    _ctx()
+    click.echo("banco inicializado")
+
+
+# ---------------------------------------------------------------- empresas
+
+
+@main.group()
+def empresa() -> None:
+    """Cadastro da carteira."""
+
+
+@empresa.command("add")
+@click.argument("cnpj")
+@click.option("--nome", required=True)
+@click.option("--obrigacoes", required=True, help="Ex.: EFD_ICMS_IPI,EFD_CONTRIBUICOES,ECD,ECF,EFD_REINF")
+@click.option("--modo", type=click.Choice([m.value for m in AuthMode]), default=AuthMode.OWN_CERTIFICATE.value)
+@click.option("--procurador", help="Alias do certificado do procurador (modo PROCURADOR)")
+@click.option("--inativa", is_flag=True)
+def empresa_add(cnpj: str, nome: str, obrigacoes: str, modo: str, procurador: str | None, inativa: bool) -> None:
+    ctx = _ctx()
+    try:
+        row, created = upsert_company(
+            ctx.session_factory, cnpj, nome, Obligation.parse_list(obrigacoes), _actor(),
+            AuthMode(modo), procurador, active=not inativa,
+        )
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"{'criada' if created else 'atualizada'}: {cnpj_mod.fmt(row.cnpj)} {row.name}")
+
+
+@empresa.command("import-csv")
+@click.argument("path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+def empresa_import(path: Path) -> None:
+    """Importa CSV (cnpj;nome;obrigacoes;modo;procurador)."""
+    ctx = _ctx()
+    report = import_csv(ctx.session_factory, path.read_text(encoding="utf-8-sig"), _actor())
+    click.echo(f"criadas={report.created} atualizadas={report.updated} erros={len(report.errors)}")
+    for e in report.errors:
+        click.echo(f"  {e}", err=True)
+
+
+@empresa.command("list")
+def empresa_list() -> None:
+    ctx = _ctx()
+    with ctx.session_factory() as s:
+        for c in s.execute(select(Company).order_by(Company.name)).scalars():
+            flag = "" if c.active else " (inativa)"
+            click.echo(f"{cnpj_mod.fmt(c.cnpj):20} {c.name[:40]:40} {c.auth_mode:16} {c.obligations}{flag}")
+
+
+# ---------------------------------------------------------------- certificados
+
+
+@main.group()
+def cert() -> None:
+    """Cofre de certificados A1."""
+
+
+def _read_password(password_env: str | None) -> bytes:
+    if password_env:
+        value = os.environ.get(password_env)
+        if value is None:
+            raise click.ClickException(f"variável {password_env} não definida")
+        return value.encode()
+    return click.prompt("Senha do PFX", hide_input=True).encode()
+
+
+@cert.command("import")
+@click.option("--cnpj", help="Certificado e-CNPJ da própria empresa")
+@click.option("--procurador", help="Alias para o certificado do procurador (escritório)")
+@click.option("--pfx", "pfx_path", required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--password-env", help="Ler a senha desta variável de ambiente (automação). Padrão: prompt oculto.")
+def cert_import(cnpj: str | None, procurador: str | None, pfx_path: Path, password_env: str | None) -> None:
+    """Importa e valida um PFX (senha, validade, CNPJ do titular)."""
+    if bool(cnpj) == bool(procurador):
+        raise click.ClickException("informe --cnpj OU --procurador")
+    ctx = _ctx()
+    try:
+        ref = owner_ref_for_cnpj(cnpj) if cnpj else owner_ref_for_procurador(procurador or "")
+        info = ctx.vault.import_certificate(ref, pfx_path.read_bytes(), _read_password(password_env), _actor())
+    except (InvalidCertificate, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    reopened = ctx.orchestrator.reopen_for_credential(ref, _actor())
+    click.echo(f"importado {ref}: {info.subject_cn} — válido até {info.not_after:%d/%m/%Y}")
+    if reopened:
+        click.echo(f"{reopened} job(s) com erro foram reabertos")
+    click.echo(f"Recomendado: apague com segurança o arquivo de origem ({pfx_path}).", err=True)
+
+
+@cert.command("list")
+@click.option("--expiring", type=int, help="Somente os que vencem em N dias")
+def cert_list(expiring: int | None) -> None:
+    ctx = _ctx()
+    rows = ctx.vault.expiring(expiring) if expiring is not None else ctx.vault.list()
+    for c in rows:
+        click.echo(f"{c.owner_ref:32} {c.not_after:%d/%m/%Y}  {c.subject_cn[:50]}")
+
+
+@cert.command("remove")
+@click.argument("owner_ref")
+@click.confirmation_option(prompt="Remover o certificado do cofre?")
+def cert_remove(owner_ref: str) -> None:
+    _ctx().vault.remove(owner_ref, _actor())
+    click.echo("removido")
+
+
+@main.command("rotate-master-key")
+@click.option("--new-key-env", required=True, help="Variável com a NOVA chave mestra (base64)")
+def rotate_master_key(new_key_env: str) -> None:
+    """Re-cifra as DEKs do cofre local com uma nova chave mestra."""
+    ctx = _ctx()
+    store = ctx.vault.store
+    if not isinstance(store, LocalEncryptedStore):
+        raise click.ClickException("rotação disponível apenas para o cofre local (no Vault use a rotação nativa)")
+    new_key = decode_master_key(os.environ.get(new_key_env, ""))
+    n = store.rotate_master_key(new_key)
+    with ctx.session_factory.begin() as s:
+        audit.record(s, _actor(), "vault.rotate_master_key", "local", secrets_rewrapped=n)
+    click.echo(f"{n} segredo(s) re-cifrados. Atualize FRA_MASTER_KEY para a nova chave AGORA.")
+
+
+# ---------------------------------------------------------------- Domínio
+
+
+@main.group()
+def dominio() -> None:
+    """Integração com o Domínio (Thomson Reuters)."""
+
+
+@dominio.command("vincular")
+@click.argument("cnpj")
+def dominio_link(cnpj: str) -> None:
+    """Ativa a integração da empresa com a chave do cliente gerada no Onvio."""
+    ctx = _ctx()
+    if ctx.dominio is None:
+        raise click.ClickException("configure FRA_DOMINIO_CLIENT_ID e FRA_DOMINIO_CLIENT_SECRET")
+    key = click.prompt("Chave do cliente (Onvio > API)", hide_input=True)
+    link_dominio(ctx.session_factory, ctx.vault, ctx.dominio, cnpj, key, _actor())
+    click.echo("vinculado; chave de integração guardada no cofre")
+
+
+@dominio.command("verificar")
+def dominio_check() -> None:
+    ctx = _ctx()
+    if ctx.dominio is None:
+        raise click.ClickException("configure FRA_DOMINIO_CLIENT_ID e FRA_DOMINIO_CLIENT_SECRET")
+    for cnpj, status in check_dominio(ctx.session_factory, ctx.vault, ctx.dominio, _actor()):
+        click.echo(f"{cnpj_mod.fmt(cnpj)}  {status}")
+
+
+# ---------------------------------------------------------------- execução
+
+
+@main.command("run-once")
+def run_once() -> None:
+    """Executa um ciclo: planejar, importar pasta, consultar fontes."""
+    stats = _ctx().orchestrator.run_cycle()
+    click.echo(json.dumps(stats.as_dict(), ensure_ascii=False))
+
+
+@main.command("worker")
+@click.option("--interval", type=int, help="Minutos entre ciclos (padrão: FRA_WORKER_INTERVAL_MINUTES)")
+def worker(interval: int | None) -> None:
+    """Executa ciclos periodicamente até receber SIGTERM/SIGINT."""
+    ctx = _ctx()
+    minutes = interval or ctx.settings.worker_interval_minutes
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    log = logging.getLogger("fiscal_receipts.worker")
+    log.info("worker iniciado; intervalo de %s min", minutes)
+    while not stop.is_set():
+        try:
+            ctx.orchestrator.run_cycle()
+        except Exception:  # noqa: BLE001
+            log.exception("falha no ciclo; nova tentativa no próximo intervalo")
+        stop.wait(minutes * 60)
+    log.info("worker encerrado")
+
+
+@main.command("alerts")
+def alerts_cmd() -> None:
+    """Lista alertas (recibos ausentes, erros, certificados vencendo). Sai com código 2 se houver."""
+    a = _ctx().orchestrator.alerts()
+    for c, j in a["missing"]:
+        click.echo(f"AUSENTE  {cnpj_mod.fmt(c.cnpj)} {c.name[:30]:30} {j.obligation:18} {j.period}")
+    for c, j in a["failed"]:
+        click.echo(f"ERRO     {cnpj_mod.fmt(c.cnpj)} {c.name[:30]:30} {j.obligation:18} {j.period}  {j.last_error}")
+    for cert_row in a["expiring_certificates"]:
+        click.echo(f"CERT     {cert_row.owner_ref} vence em {cert_row.not_after:%d/%m/%Y}")
+    if any(a.values()):
+        sys.exit(2)
+
+
+@main.command("audit-verify")
+def audit_verify() -> None:
+    """Verifica a integridade da cadeia de auditoria."""
+    ctx = _ctx()
+    with ctx.session_factory() as s:
+        ok, bad = audit.verify_chain(s)
+    if not ok:
+        raise click.ClickException(f"cadeia de auditoria inconsistente a partir do evento #{bad}")
+    click.echo("cadeia íntegra")
+
+
+@main.command("serve")
+@click.option("--host", default="127.0.0.1")
+@click.option("--port", default=8000, type=int)
+def serve(host: str, port: int) -> None:
+    """Sobe o dashboard (coloque atrás de um proxy HTTPS)."""
+    import uvicorn
+
+    from .web.app import create_app
+
+    uvicorn.run(create_app(_ctx()), host=host, port=port, proxy_headers=True, server_header=False)
+
+
+@main.command("demo")
+@click.option("--data-dir", default="./data/demo", type=click.Path(path_type=Path))
+def demo(data_dir: Path) -> None:
+    """Cria uma carteira fictícia com fontes SIMULADAS e roda um ciclo (para conhecer o dashboard)."""
+    settings = load_settings(
+        database_url=f"sqlite:///{data_dir / 'demo.db'}",
+        storage_root=data_dir / "recibos",
+        receitanet_mode="simulated",
+        reinf_mode="simulated",
+        master_key=os.environ.get("FRA_MASTER_KEY") or generate_master_key(),
+        min_seconds_between_calls=0,
+    )
+    ctx = build_context(settings, actor="demo")
+    companies = [
+        (cnpj_mod.with_check_digits("112223330001"), "Comércio Alfa Ltda", "EFD_ICMS_IPI,EFD_CONTRIBUICOES,ECD,ECF,EFD_REINF"),
+        (cnpj_mod.with_check_digits("445556660001"), "Serviços Beta S.A.", "EFD_CONTRIBUICOES,ECD,ECF,EFD_REINF"),
+        (cnpj_mod.with_check_digits("12ABC34501DE"), "Gama Tecnologia (CNPJ alfanumérico)", "EFD_CONTRIBUICOES,ECD,ECF"),
+    ]
+    for cnpj, name, obl in companies:
+        upsert_company(ctx.session_factory, cnpj, name, Obligation.parse_list(obl), "demo")
+    stats = ctx.orchestrator.run_cycle()
+    click.echo(json.dumps(stats.as_dict(), ensure_ascii=False))
+    click.echo(f"\nPara abrir o dashboard:\n  export FRA_DATABASE_URL=sqlite:///{data_dir / 'demo.db'} "
+               f"FRA_STORAGE_ROOT={data_dir / 'recibos'}\n  export FRA_MASTER_KEY=... FRA_DASHBOARD_USERS=$(fra hash-password admin)\n  fra serve")
+
+
+if __name__ == "__main__":  # pragma: no cover
+    main()
