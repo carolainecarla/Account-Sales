@@ -31,6 +31,7 @@ class SpedIdentity:
     period: Period
     dt_ini: date
     dt_fin: date
+    retificadora: bool | None = None  # None = leiaute não informa no |0000| (ou não lido)
 
 
 class NotASpedFile(ValueError):
@@ -53,13 +54,14 @@ def identify(content: bytes) -> SpedIdentity:
         raise NotASpedFile("primeira linha não é registro |0000|")
     f = line.strip("|").split("|")  # f[0] == "0000"
 
-    def ident(obl: Obligation, cnpj_raw: str, ini: str, fin: str) -> SpedIdentity:
+    def ident(obl: Obligation, cnpj_raw: str, ini: str, fin: str, retif: str | None = None) -> SpedIdentity:
         if not (_DATE.match(ini) and _DATE.match(fin)):
             raise NotASpedFile("datas de início/fim não encontradas no |0000|")
         cnpj = cnpj_mod.validate(cnpj_raw)
         dt_ini, dt_fin = _d(ini), _d(fin)
         period = Period(dt_fin.year) if obl.periodicity.value == "ANNUAL" else Period(dt_ini.year, dt_ini.month)
-        return SpedIdentity(obl, cnpj, period, dt_ini, dt_fin)
+        retificadora = {"0": False, "1": True}.get(retif) if retif is not None else None
+        return SpedIdentity(obl, cnpj, period, dt_ini, dt_fin, retificadora)
 
     try:
         if len(f) > 5 and f[1] == "LECD":
@@ -67,9 +69,9 @@ def identify(content: bytes) -> SpedIdentity:
         if len(f) > 10 and f[1] == "LECF":
             return ident(Obligation.ECF, f[3], f[9], f[10])
         if len(f) > 9 and _DATE.match(f[5]) and _DATE.match(f[6]) and cnpj_mod.is_valid(f[8]):
-            return ident(Obligation.EFD_CONTRIBUICOES, f[8], f[5], f[6])
+            return ident(Obligation.EFD_CONTRIBUICOES, f[8], f[5], f[6], f[2])
         if len(f) > 6 and _DATE.match(f[3]) and _DATE.match(f[4]) and cnpj_mod.is_valid(f[6]):
-            return ident(Obligation.EFD_ICMS_IPI, f[6], f[3], f[4])
+            return ident(Obligation.EFD_ICMS_IPI, f[6], f[3], f[4], f[2])
     except (cnpj_mod.InvalidCNPJ, ValueError) as exc:
         raise NotASpedFile(str(exc)) from exc
     raise NotASpedFile("leiaute de |0000| não reconhecido")

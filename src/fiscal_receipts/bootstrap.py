@@ -14,7 +14,8 @@ from .orchestrator import Orchestrator
 from .security.vault import CertificateVault, build_store
 from .sources.base import RateLimiter, ReceiptSource
 from .sources.dominio import DominioClient
-from .sources.receitanet import DropFolderIngestor, ReceitanetServiceGateway
+from .sources.dropfolder import AwaitingDropFolderSource, DropFolderIngestor
+from .sources.receitanet import ReceitanetServiceGateway
 from .sources.reinf import ReinfReceiptClient
 from .sources.simulated import SimulatedSource
 from .storage import ReceiptStorage, build_storage
@@ -43,7 +44,13 @@ def build_sources(settings: Settings) -> tuple[list[ReceiptSource], DropFolderIn
             RateLimiter(settings.min_seconds_between_calls),
         ))
     elif settings.receitanet_mode == "dropfolder":
-        dropfolder = DropFolderIngestor(settings.receitanet_dropfolder)
+        dropfolder = DropFolderIngestor(
+            settings.receitanet_dropfolder,
+            min_age_seconds=settings.dropfolder_min_age_seconds,
+            recibo_wait_hours=settings.dropfolder_recibo_wait_hours,
+            max_unzip_bytes=settings.dropfolder_max_unzip_gb * 1024**3,
+        )
+        sources.append(AwaitingDropFolderSource(SPED_OBLIGATIONS))
     elif settings.receitanet_mode == "simulated":
         sources.append(SimulatedSource("receitanet-simulado", SPED_OBLIGATIONS))
 

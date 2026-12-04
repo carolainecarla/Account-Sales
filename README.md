@@ -5,7 +5,7 @@ carteira de clientes:
 
 | Obrigação | Fonte oficial | Como o automatizador obtém |
 |---|---|---|
-| EFD ICMS/IPI (SPED Fiscal) | ReceitanetBX | web service do ReceitanetBX-Serviço **ou** pasta monitorada |
+| EFD ICMS/IPI (SPED Fiscal) | ReceitanetBX | **pasta monitorada** (ReceitanetBX desktop; o escritório não é conveniado) |
 | EFD-Contribuições | ReceitanetBX | idem |
 | ECD (SPED Contábil) | ReceitanetBX | idem |
 | ECF | ReceitanetBX | idem |
@@ -58,7 +58,9 @@ Código em `src/fiscal_receipts/`:
 | `domain.py`, `fiscal_calendar.py` | Obrigações, períodos, prazos legais aproximados |
 | `security/pfx.py` | Leitura do PFX, extração de CNPJ/CPF (OIDs ICP-Brasil), contexto mTLS sem chave em disco |
 | `security/vault.py` | Cofre: `LocalEncryptedStore` (envelope encryption) e `HashiCorpVaultStore` (KV v2) |
-| `sources/receitanet.py` | Cliente do ReceitanetBX-Serviço e ingestor de pasta monitorada |
+| `sources/dropfolder.py` | Pasta monitorada do ReceitanetBX desktop (modo em uso) |
+| `sources/receitanet.py` | Cliente do ReceitanetBX-Serviço (só entidades conveniadas; mantido para o futuro) |
+| `pendencias.py` | O que solicitar no ReceitanetBX, em intervalos de datas |
 | `sources/sped_parser.py` | Identificação de arquivos SPED pelo registro `|0000|` |
 | `sources/reinf.py` | Consulta de recibos da EFD-Reinf |
 | `sources/dominio.py` | Cliente da API do Domínio |
@@ -73,7 +75,7 @@ Código em `src/fiscal_receipts/`:
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -e ".[postgres,s3,dev]"
-pytest                      # 75 testes; para PostgreSQL: FRA_TEST_DATABASE_URL=postgresql+psycopg://...
+pytest                      # 89 testes; para PostgreSQL: FRA_TEST_DATABASE_URL=postgresql+psycopg://...
 ```
 
 ### Conhecer em 1 minuto (dados fictícios, fontes simuladas)
@@ -127,6 +129,71 @@ fra audit-verify
 fra serve --host 127.0.0.1   # atrás de proxy HTTPS
 ```
 
+## Rotina com a pasta monitorada (ReceitanetBX desktop)
+
+O escritório não é entidade conveniada, então o ReceitanetBX-Serviço não está
+disponível. O fluxo é dividido entre uma pessoa e o automatizador:
+
+```
+ fra pendencias / dashboard "Pendências"      operador no ReceitanetBX desktop
+ ┌────────────────────────────────────┐       ┌──────────────────────────────────┐
+ │ o que falta, por empresa/obrigação,│──────▶│ perfil procurador, CNPJ, sistema,│
+ │ em intervalos de datas, vencidos   │       │ intervalo → solicitar → baixar   │
+ │ primeiro (CSV para a planilha)     │       └───────────────┬──────────────────┘
+ └────────────────▲───────────────────┘                       │ grava em
+                  │                                           ▼
+                  │                         <FRA_RECEITANET_DROPFOLDER>/inbox
+                  │                                           │ worker lê a cada 60 s
+                  │       ┌───────────────────────────────────▼──────────────────┐
+                  └───────│ espera o arquivo parar de crescer; descompacta zips; │
+                          │ identifica pelo |0000|; grava no storage; marca o    │
+                          │ período como "recibo obtido"; move para processados/ │
+                          │ (ou quarentena/ com o motivo)                        │
+                          └──────────────────────────────────────────────────────┘
+```
+
+**Onde fica a pasta.** O ReceitanetBX é uma aplicação desktop (Java) que roda com o
+certificado do escritório; o worker roda no servidor. Recomendado:
+
+* uma **máquina/VM dedicada ao ReceitanetBX** (Windows ou Linux), usada só para isso,
+  com o certificado do escritório instalado e acesso restrito a quem opera;
+* a pasta de download do ReceitanetBX apontando para um **compartilhamento** (SMB/NFS)
+  montado no servidor do worker como `FRA_RECEITANET_DROPFOLDER/inbox`, com permissão
+  de leitura e escrita só para a conta do ReceitanetBX e a conta do worker;
+* se preferir não compartilhar, rode o worker na mesma VM (o automatizador também
+  roda em Windows) e aponte o storage para o S3/MinIO.
+
+**Rotina sugerida:** semanalmente (e na semana seguinte a cada prazo), o operador abre
+**Pendências** no dashboard ou exporta `fra pendencias --csv pendencias.csv`, solicita
+no ReceitanetBX os intervalos listados e deixa o download cair na pasta. O resto é
+automático. Arquivos com problema aparecem em **Pendências → Pasta monitorada**, com o
+motivo.
+
+```bash
+fra pendencias                        # lista no terminal (vencidos primeiro)
+fra pendencias --csv pendencias.csv   # para o operador
+fra pasta status                      # inbox, quarentena (com motivo), processados
+fra pasta importar                    # lê a pasta agora, sem esperar o worker
+fra pasta reprocessar                 # devolve a quarentena para a inbox
+```
+
+Garantias do modo pasta:
+
+* **Arquivo incompleto nunca é importado:** só processa arquivos que não mudam há
+  `FRA_DROPFOLDER_MIN_AGE_SECONDS` (padrão 120 s) e ignora `.part`/`.tmp`/`.crdownload`.
+* **Arquivos de vários GB** são processados em streaming (hash, cópia e upload),
+  sem carregar tudo na memória; zips são extraídos com limite contra zip bomb e sem
+  seguir caminhos (zip-slip).
+* **O nome do arquivo não importa:** a escrituração é identificada pelo registro
+  `|0000|` (CNPJ, obrigação, período e se é original ou retificadora); o recibo (`.rec`/PDF)
+  é associado pelo nome-base. Um zip com várias empresas é separado corretamente.
+* **Nada se perde:** CNPJ não cadastrado, arquivo ilegível ou recibo sem escrituração
+  (após 24 h) vão para `quarentena/` com um `.motivo.txt`; o mesmo arquivo baixado
+  duas vezes é deduplicado.
+* **Sem certificado no servidor para o SPED:** no modo pasta o certificado do
+  escritório fica só na máquina do ReceitanetBX. O cofre do servidor só precisa dele
+  para a EFD-Reinf, que continua sendo consultada direto pela API.
+
 Toda a configuração está em [`.env.example`](.env.example). Segredos aceitam a forma
 `FRA_<NOME>_FILE` (Docker/Kubernetes secrets). Há `Dockerfile` e `docker-compose.yml`
 de referência (contêineres sem root, `read_only`, sem capabilities, sem core dumps).
@@ -148,9 +215,11 @@ de referência (contêineres sem root, `read_only`, sem capabilities, sem core d
     problema é o certificado do escritório; se são poucas, a procuração delas
     (vencida ou revogada pelo cliente).
   Cada uso do certificado do escritório é auditado com o CNPJ do cliente consultado.
-* **Pasta monitorada como caminho padrão do ReceitanetBX.** Identificar o arquivo
-  pelo registro `|0000|` funciona com qualquer forma de execução do ReceitanetBX
-  (desktop, serviço, linha de comando) e não depende do contrato do web service.
+* **Pasta monitorada para o ReceitanetBX.** O escritório não é conveniado, então o
+  ReceitanetBX-Serviço não está disponível. Identificar o arquivo pelo registro
+  `|0000|` funciona com o ReceitanetBX desktop sem depender de nenhum contrato de API.
+  No modo pasta os períodos sem arquivo ficam *aguardando* (nunca *erro*), e a lista de
+  pendências fecha o ciclo com o operador.
 * **"Não encontrado" não é erro.** Antes do prazo legal é *aguardando*; depois do
   prazo + carência vira *ausente* e gera alerta. Erros transitórios têm backoff
   exponencial com jitter; erros definitivos (ex.: HTTP 495/496 na Reinf) param
@@ -161,12 +230,15 @@ de referência (contêineres sem root, `read_only`, sem capabilities, sem core d
 Estes pontos dependem de documentos/acessos que não estão públicos ou mudam com
 frequência. O código deixa cada um **configurável**, sem valores mágicos escondidos:
 
-1. **Contrato do web service do ReceitanetBX-Serviço.** O manual do serviço remete a
-   um documento separado ("Interface do web service do serviço de download do
-   ReceitanetBX"). As rotas e campos em `FRA_RECEITANET_PATHS` / `receitanet.py` são
-   um ponto de partida e devem ser ajustados a esse documento. **Verifique também a
-   elegibilidade**: há notícias de que o ReceitanetBX-Serviços é restrito a entidades
-   conveniadas — se for o seu caso, use `FRA_RECEITANET_MODE=dropfolder`.
+1. **O que o ReceitanetBX desktop grava na pasta.** Na PoC, baixe um período de cada
+   obrigação (EFD ICMS/IPI, Contribuições, ECD, ECF) e confira com `fra pasta importar`:
+   (a) se a escrituração vem em `.txt` ou `.zip` — os dois são aceitos; (b) se vem
+   também um arquivo de recibo e com que nome/extensão — hoje `.rec`, `.pdf` ou nomes
+   com "recibo" são tratados como recibo; (c) se a primeira linha do arquivo baixado é
+   o `|0000|` (se vier algum cabeçalho antes, o ajuste é em `sped_parser.py`). Qualquer
+   arquivo não reconhecido vai para a quarentena com o motivo, então nada se perde
+   durante esse ajuste. (O cliente do ReceitanetBX-Serviço continua no código, mas só
+   se aplica a entidades conveniadas.)
 2. **Endpoints por evento da EFD-Reinf.** O padrão `/consulta/reciboevento/...` e os
    códigos 422/495/496 seguem o Manual de Orientação ao Desenvolvedor, mas a lista de
    eventos e a ordem dos parâmetros devem ser conferidas na versão vigente (v2.8) e
@@ -175,9 +247,9 @@ frequência. O código deixa cada um **configurável**, sem valores mágicos esc
    contratado com a Thomson Reuters.
 4. **Procuração no acesso automatizado.** As procurações cobrem download de SPED e
    EFD-Reinf; na PoC, confirme com 2 ou 3 clientes que o **web service** de cada fonte
-   aceita o certificado do procurador (no ReceitanetBX, o perfil "procurador" no
-   serviço; na Reinf, consulta com o CNPJ do contribuinte na URL e o certificado do
-   escritório no TLS). Valide antes de migrar a carteira toda.
+   aceita o certificado do procurador (na Reinf, consulta com o CNPJ do contribuinte
+   na URL e o certificado do escritório no TLS; no ReceitanetBX desktop, o perfil
+   procurador já é o uso manual habitual). Valide antes de migrar a carteira toda.
 5. **Prazos.** `fiscal_calendar.py` não considera feriados e a EFD ICMS/IPI varia por
    UF (`FRA_DUE_DAY_EFD_ICMS_IPI`). Eles só decidem *quando alertar*, não o que baixar.
 

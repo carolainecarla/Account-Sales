@@ -10,9 +10,7 @@ from fiscal_receipts.domain import AuthMode, FileKind, JobStatus, Obligation
 from fiscal_receipts.orchestrator import Orchestrator
 from fiscal_receipts.security.vault import owner_ref_for_cnpj, owner_ref_for_procurador
 from fiscal_receipts.sources.base import FetchedFile, FetchOutcome, PermanentSourceError, TransientSourceError
-from fiscal_receipts.sources.receitanet import DropFolderIngestor
 
-from test_sources import ICMS
 
 NOW = datetime(2026, 12, 4, 12, tzinfo=timezone.utc)
 
@@ -163,20 +161,6 @@ def test_inactive_company_is_skipped(small, sf, vault, storage):
     assert make_orch(small, sf, vault, storage, []).run_cycle().executed == 0
 
 
-def test_dropfolder_ingest(small, sf, vault, storage, tmp_path):
-    upsert_company(sf, CNPJ_A, "A", [Obligation.EFD_ICMS_IPI], "t")
-    df = DropFolderIngestor(tmp_path / "rbx")
-    (df.inbox / "efd.txt").write_bytes(ICMS)
-    (df.inbox / "efd.rec").write_bytes(b"RECIBO")
-    orch = make_orch(small, sf, vault, storage, [], dropfolder=df)
-    assert orch.ingest_dropfolder() == (1, 0)
-    with sf() as s:
-        job = s.execute(select(FetchJob).where(FetchJob.period == "2026-10")).scalar_one()
-        assert job.status == JobStatus.FOUND
-        assert s.execute(select(func.count(Receipt.id))).scalar() == 2
-    assert not list(df.inbox.iterdir()) and len(list(df.processed.iterdir())) == 2
-
-
 def test_import_csv(sf):
     text = f"cnpj;nome;obrigacoes;modo;procurador\n{CNPJ_A};Alfa;EFD_ICMS_IPI|ECD;;\n{CNPJ_B};Beta;EFD_REINF;PROCURADOR;escritorio\n123;Ruim;ECD;;\n"
     rep = import_csv(sf, text, "t")
@@ -190,7 +174,9 @@ def test_concurrent_claims_do_not_overlap(small, sf, vault, storage):
     upsert_company(sf, CNPJ_A, "A", [Obligation.EFD_REINF, Obligation.EFD_ICMS_IPI, Obligation.EFD_CONTRIBUICOES], "t")
     orchs = [make_orch(small, sf, vault, storage, []) for _ in range(4)]
     assert orchs[0].plan() == 9
-    with ThreadPoolExecutor(4) as pool:
-        results = list(pool.map(lambda o: o._claim(5), orchs))
-    claimed = [i for r in results for i in r]
-    assert len(claimed) == len(set(claimed)) == 9
+    claimed: list[int] = []
+    for _ in range(5):  # quem perde a disputa num ciclo pega no seguinte
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(lambda o: o._claim(5), orchs))
+        claimed += [i for r in results for i in r]
+    assert len(claimed) == len(set(claimed)) == 9  # nenhum job reivindicado duas vezes

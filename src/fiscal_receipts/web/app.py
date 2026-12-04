@@ -163,6 +163,22 @@ def create_app(ctx: AppContext) -> FastAPI:
         ctx.orchestrator.retry_job(job_id, user)
         return RedirectResponse(f"/empresas/{cnpj}", status_code=303)
 
+    @app.get("/pendencias", response_class=HTMLResponse)
+    def pendencias(request: Request, user: str = Depends(current_user)) -> HTMLResponse:
+        from ..pendencias import list_pendencias
+
+        df = ctx.orchestrator.dropfolder
+        return render(request, "pendencias.html", user, items=list_pendencias(sf),
+                      folder=df.status() if df else None)
+
+    @app.get("/pendencias.csv")
+    def pendencias_csv(user: str = Depends(current_user)) -> Response:
+        from ..pendencias import list_pendencias, to_csv
+
+        data = to_csv(list_pendencias(sf)).encode("utf-8-sig")
+        return Response(data, media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="pendencias-receitanetbx.csv"'})
+
     @app.get("/certificados", response_class=HTMLResponse)
     def certificates(request: Request, user: str = Depends(current_user)) -> HTMLResponse:
         return render(request, "certificates.html", user, certs=ctx.vault.list(),

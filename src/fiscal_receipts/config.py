@@ -71,7 +71,11 @@ class Settings(BaseModel):
     )
     receitanet_poll_seconds: float = 5.0
     receitanet_poll_timeout: float = 120.0
-    receitanet_dropfolder: Path = Path("./data/receitanet-inbox")
+    receitanet_dropfolder: Path = Path("./data/receitanet")  # contém inbox/, processados/, quarentena/
+    dropfolder_min_age_seconds: int = 120   # arquivo "parado" há N s = download concluído
+    dropfolder_scan_seconds: int = 60       # frequência de leitura da pasta no worker
+    dropfolder_recibo_wait_hours: int = 24  # recibo sem escrituração espera antes da quarentena
+    dropfolder_max_unzip_gb: int = 20
 
     # EFD-Reinf
     reinf_mode: Literal["api", "simulated", "disabled"] = "disabled"

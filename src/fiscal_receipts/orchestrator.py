@@ -38,7 +38,7 @@ from .fiscal_calendar import delivery_deadline, periods_to_check
 from .security.pfx import InvalidCertificate
 from .security.vault import CertificateVault, SecretNotFound, VaultError
 from .sources.base import CompanyRef, FetchedFile, FetchPending, ReceiptSource, SourceError
-from .sources.receitanet import DropFolderIngestor
+from .sources.dropfolder import DropFolderIngestor
 from .storage import ReceiptStorage, build_key
 
 log = logging.getLogger("fiscal_receipts.orchestrator")
@@ -130,33 +130,54 @@ class Orchestrator:
     # ------------------------------------------------------------------ pasta monitorada
 
     def ingest_dropfolder(self) -> tuple[int, int]:
+        """Importa o que o ReceitanetBX deixou na pasta. Retorna (lotes importados, arquivos em quarentena)."""
         if self.dropfolder is None:
             return 0, 0
         result = self.dropfolder.scan()
+        quarantined = len(result.quarantined)
         ingested = 0
-        consumed_ok = []
         with self._sf() as s:
             companies = list(s.execute(select(Company)).scalars())
         by_cnpj = {c.cnpj: c for c in companies}
-        for batch in result.batches:
-            ident = batch.identity
-            company = by_cnpj.get(ident.cnpj)
-            if company is None:
-                same_root = [c for c in companies if cnpj_mod.root(c.cnpj) == cnpj_mod.root(ident.cnpj)]
-                company = same_root[0] if len(same_root) == 1 else None
-            if company is None:
-                log.warning("arquivo SPED de CNPJ não cadastrado: %s", cnpj_mod.fmt(ident.cnpj))
+
+        def company_for(cnpj: str) -> Company | None:
+            if cnpj in by_cnpj:
+                return by_cnpj[cnpj]
+            same_root = [c for c in companies if cnpj_mod.root(c.cnpj) == cnpj_mod.root(cnpj)]
+            return same_root[0] if len(same_root) == 1 else None
+
+        for group in result.groups:
+            unknown: set[str] = set()
+            try:
+                for batch in group.batches:
+                    ident = batch.identity
+                    company = company_for(ident.cnpj)
+                    if company is None:
+                        unknown.add(cnpj_mod.fmt(ident.cnpj))
+                        continue
+                    with self._sf.begin() as s:
+                        job = self._get_or_create_job(s, company.id, ident.obligation, ident.period)
+                        n = self._store_files(s, company, ident.obligation, ident.period, batch.files,
+                                              "receitanet-pasta")
+                        kind = {True: " (retificadora)", False: " (original)"}.get(ident.retificadora, "")
+                        self._finish(job, JobStatus.FOUND, f"importado da pasta: {len(batch.files)} arquivo(s){kind}")
+                        audit.record(s, self.actor, "receipt.ingest",
+                                     f"{company.cnpj}/{ident.obligation}/{ident.period}",
+                                     files=len(batch.files), new_files=n, origin=group.key)
+                    ingested += 1
+            except Exception:  # noqa: BLE001 - erro de storage/banco: fica na inbox e tenta no próximo ciclo
+                log.exception("falha ao importar o grupo %s; ficará na inbox", group.key)
+                self.dropfolder.discard_staging(group)
                 continue
-            with self._sf.begin() as s:
-                job = self._get_or_create_job(s, company.id, ident.obligation, ident.period)
-                self._store_files(s, company, ident.obligation, ident.period, batch.files, "receitanet-pasta")
-                self._finish(job, JobStatus.FOUND, f"importado da pasta ({len(batch.files)} arquivo(s))")
-                audit.record(s, self.actor, "receipt.ingest", f"{company.cnpj}/{ident.obligation}/{ident.period}",
-                             files=len(batch.files))
-            ingested += 1
-            consumed_ok.extend(p for p in result.consumed if p.name in {f.meta.get("origem") for f in batch.files})
-        self.dropfolder.mark_processed(consumed_ok)
-        return ingested, len(result.quarantined)
+            if unknown:
+                # O que era de empresas cadastradas já foi gravado (e é deduplicado no reprocessamento).
+                self.dropfolder.quarantine_group(
+                    group, "CNPJ não cadastrado: " + ", ".join(sorted(unknown))
+                    + " — cadastre a empresa e rode 'fra pasta reprocessar'")
+                quarantined += len(group.origins)
+            else:
+                self.dropfolder.mark_processed(group)
+        return ingested, quarantined
 
     def _get_or_create_job(self, s: Any, company_id: int, obligation: Obligation, period: Period) -> FetchJob:
         job = s.execute(select(FetchJob).where(
@@ -179,10 +200,14 @@ class Orchestrator:
         )
         claimed: list[int] = []
         with self._sf.begin() as s:
-            candidates = list(s.execute(
+            query = (
                 select(FetchJob.id).join(Company).where(due, Company.active.is_(True))
                 .order_by(FetchJob.next_attempt_at, FetchJob.id).limit(limit)
-            ).scalars())
+            )
+            if s.bind is not None and s.bind.dialect.name == "postgresql":
+                # workers concorrentes pulam as linhas já travadas em vez de disputá-las
+                query = query.with_for_update(skip_locked=True, of=FetchJob)
+            candidates = list(s.execute(query).scalars())
             for job_id in candidates:
                 res = s.execute(
                     update(FetchJob).where(FetchJob.id == job_id, due)
@@ -336,25 +361,29 @@ class Orchestrator:
         self, s: Any, company: Company, obligation: Obligation, period: Period,
         files: list[FetchedFile], source: str,
     ) -> int:
-        import hashlib
+        def put(key: str, f: FetchedFile) -> None:
+            if f.path is not None:
+                self.storage.put_file(key, f.path, f.content_type)
+            else:
+                self.storage.put(key, f.content, f.content_type)
 
         stored = 0
         for f in files:
-            sha = hashlib.sha256(f.content).hexdigest()
+            sha = f.sha256()
             existing = s.execute(
                 select(Receipt).where(Receipt.company_id == company.id, Receipt.sha256 == sha)
             ).scalar_one_or_none()
             if existing is not None:
                 if not self.storage.exists(existing.storage_key):  # autocorreção se o objeto sumiu do storage
-                    self.storage.put(existing.storage_key, f.content, f.content_type)
+                    put(existing.storage_key, f)
                 continue
             key = build_key(company.cnpj, obligation.value, str(period), f.filename, sha)
             if not self.storage.exists(key):
-                self.storage.put(key, f.content, f.content_type)
+                put(key, f)
             s.add(Receipt(
                 company_id=company.id, obligation=obligation.value, period=str(period), kind=f.kind.value,
                 receipt_number=f.receipt_number, filename=f.filename, content_type=f.content_type,
-                storage_key=key, sha256=sha, size=len(f.content), source=source, meta=f.meta,
+                storage_key=key, sha256=sha, size=f.size, source=source, meta=f.meta,
             ))
             stored += 1
         return stored

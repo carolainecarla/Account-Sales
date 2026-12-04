@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import tempfile
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -31,6 +32,10 @@ def build_key(cnpj: str, obligation: str, period: str, filename: str, sha256: st
 class ReceiptStorage(ABC):
     @abstractmethod
     def put(self, key: str, data: bytes, content_type: str) -> None: ...
+
+    def put_file(self, key: str, path: Path, content_type: str) -> None:
+        """Grava a partir de um arquivo em disco (implementações fazem streaming)."""
+        self.put(key, path.read_bytes(), content_type)
 
     @abstractmethod
     def get(self, key: str) -> bytes: ...
@@ -61,6 +66,21 @@ class LocalStorage(ReceiptStorage):
                 os.fsync(fh.fileno())
             os.chmod(tmp, 0o640)
             os.replace(tmp, path)  # gravação atômica
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+
+    def put_file(self, key: str, path: Path, content_type: str) -> None:
+        target = self._path(key)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".tmp-")
+        try:
+            with os.fdopen(fd, "wb") as out, path.open("rb") as src:
+                shutil.copyfileobj(src, out, 1024 * 1024)
+                out.flush()
+                os.fsync(out.fileno())
+            os.chmod(tmp, 0o640)
+            os.replace(tmp, target)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
@@ -103,6 +123,14 @@ class S3Storage(ReceiptStorage):
             if self._sse == "aws:kms" and self._kms:
                 extra["SSEKMSKeyId"] = self._kms
         self._s3.put_object(Bucket=self._bucket, Key=self._k(key), Body=data, **extra)
+
+    def put_file(self, key: str, path: Path, content_type: str) -> None:
+        extra: dict[str, Any] = {"ContentType": content_type}
+        if self._sse:
+            extra["ServerSideEncryption"] = self._sse
+            if self._sse == "aws:kms" and self._kms:
+                extra["SSEKMSKeyId"] = self._kms
+        self._s3.upload_file(str(path), self._bucket, self._k(key), ExtraArgs=extra)  # multipart automático
 
     def get(self, key: str) -> bytes:
         return self._s3.get_object(Bucket=self._bucket, Key=self._k(key))["Body"].read()

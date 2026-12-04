@@ -12,20 +12,15 @@ Se o pedido ainda estiver em processamento ao fim do tempo de espera, levantamos
 ``FetchPending`` com o id do pedido: a próxima tentativa retoma o mesmo pedido em vez
 de criar outro (idempotência).
 
-``dropfolder`` — o ReceitanetBX (desktop ou serviço) grava os downloads numa pasta;
-``DropFolderIngestor`` identifica cada arquivo pelo registro |0000| e o associa à
-empresa/obrigação/período. Funciona independentemente da API e é o caminho mais
-robusto para começar.
+``dropfolder`` — o ReceitanetBX desktop grava os downloads numa pasta; veja
+``sources/dropfolder.py``. É o modo para quem não é entidade conveniada.
 """
 
 from __future__ import annotations
 
 import hashlib
-import shutil
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -41,7 +36,7 @@ from .base import (
     RateLimiter,
     TransientSourceError,
 )
-from .sped_parser import NotASpedFile, SpedIdentity, identify, iter_sped_members
+from .sped_parser import iter_sped_members
 
 _DONE = {"CONCLUIDO", "CONCLUÍDO", "DISPONIVEL", "DISPONÍVEL", "FINALIZADO"}
 _EMPTY = {"SEM_ARQUIVOS", "NAO_ENCONTRADO", "NÃO_ENCONTRADO", "NENHUM_ARQUIVO"}
@@ -152,73 +147,3 @@ class ReceitanetServiceGateway:
         if not files:
             return FetchOutcome(False, message=f"pedido {order_id} concluído sem arquivos")
         return FetchOutcome(True, files, message=f"pedido {order_id}: {len(files)} arquivo(s)")
-
-
-# --------------------------------------------------------------------------- pasta monitorada
-
-
-@dataclass
-class IdentifiedBatch:
-    identity: SpedIdentity
-    files: list[FetchedFile] = field(default_factory=list)
-
-
-@dataclass
-class ScanResult:
-    batches: list[IdentifiedBatch]
-    quarantined: list[str]
-    consumed: list[Path]
-
-
-class DropFolderIngestor:
-    """Lê ``inbox/``, agrupa escrituração + recibo pelo nome-base e identifica pelo |0000|.
-
-    Arquivos de recibo (.rec/.pdf) sem escrituração correspondente no mesmo lote ficam na
-    pasta até a escrituração chegar. Arquivos não reconhecidos vão para ``quarentena/``.
-    """
-
-    def __init__(self, root: Path) -> None:
-        self.inbox = root / "inbox"
-        self.processed = root / "processados"
-        self.quarantine = root / "quarentena"
-        for d in (self.inbox, self.processed, self.quarantine):
-            d.mkdir(parents=True, exist_ok=True)
-
-    def scan(self) -> ScanResult:
-        groups: dict[str, list[Path]] = {}
-        for p in sorted(self.inbox.iterdir()):
-            if p.is_file() and not p.name.startswith("."):
-                groups.setdefault(p.name.split(".", 1)[0].lower(), []).append(p)
-
-        batches: list[IdentifiedBatch] = []
-        quarantined: list[str] = []
-        consumed: list[Path] = []
-        for _, paths in groups.items():
-            identity: SpedIdentity | None = None
-            files: list[FetchedFile] = []
-            for p in paths:
-                for member, data in iter_sped_members(p.name, p.read_bytes()):
-                    kind = _kind_for(member)
-                    if kind is FileKind.ESCRITURACAO:
-                        try:
-                            identity = identity or identify(data)
-                        except NotASpedFile:
-                            continue
-                    files.append(FetchedFile(member, data, kind, meta={"origem": p.name}))
-            if identity is None:
-                if all(_kind_for(p.name) is FileKind.RECIBO for p in paths):
-                    continue  # aguarda a escrituração do mesmo nome-base
-                for p in paths:
-                    shutil.move(str(p), self.quarantine / p.name)
-                    quarantined.append(p.name)
-                continue
-            batches.append(IdentifiedBatch(identity, files))
-            consumed.extend(paths)
-        return ScanResult(batches, quarantined, consumed)
-
-    def mark_processed(self, paths: list[Path]) -> None:
-        for p in paths:
-            target = self.processed / p.name
-            if target.exists():
-                target = self.processed / f"{int(time.time())}-{p.name}"
-            shutil.move(str(p), target)

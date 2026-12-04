@@ -46,6 +46,12 @@ na tabela de ameaças:
   antecedência. O alerta mostra quantas empresas serão afetadas.
 * **Revisão da trilha:** cada `certificate.checkout` registra o CNPJ do cliente
   consultado. Consultas de CNPJs fora da carteira indicam uso indevido.
+* **Máquina do ReceitanetBX (modo pasta):** é onde o certificado do escritório é usado
+  para o SPED. Trate-a como estação privilegiada: VM dedicada, sem e-mail/navegação,
+  login nominal com MFA, disco cifrado, certificado instalado como **não exportável**
+  quando o sistema operacional permitir, e compartilhamento da pasta restrito à conta
+  do ReceitanetBX e à do worker. O servidor do worker não precisa do certificado para
+  o SPED, só para a EFD-Reinf.
 * **Procurações:** registre a validade (`procuracao_validade`). O cliente pode revogar
   a qualquer momento; o diagnóstico de recusas aponta quais procurações conferir.
 

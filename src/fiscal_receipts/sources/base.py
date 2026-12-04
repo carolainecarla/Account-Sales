@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol
 
 from ..domain import FileKind, Obligation, Period
@@ -20,12 +22,32 @@ class CompanyRef:
 
 @dataclass
 class FetchedFile:
+    """Arquivo obtido de uma fonte: em memória (``content``) ou em disco (``path``).
+
+    Arquivos grandes (SPED Fiscal pode passar de alguns GB) vêm por ``path`` e são
+    processados em streaming, sem carregar tudo na memória.
+    """
+
     filename: str
     content: bytes
     kind: FileKind
     content_type: str = "application/octet-stream"
     receipt_number: str | None = None
     meta: dict[str, Any] = field(default_factory=dict)
+    path: Path | None = None
+
+    @property
+    def size(self) -> int:
+        return self.path.stat().st_size if self.path is not None else len(self.content)
+
+    def sha256(self) -> str:
+        if self.path is None:
+            return hashlib.sha256(self.content).hexdigest()
+        h = hashlib.sha256()
+        with self.path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                h.update(chunk)
+        return h.hexdigest()
 
 
 @dataclass

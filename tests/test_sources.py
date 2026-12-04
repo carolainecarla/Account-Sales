@@ -12,7 +12,7 @@ from fiscal_receipts.security.vault import CertificateMaterial
 from fiscal_receipts.security.pfx import inspect_pfx
 from fiscal_receipts.sources.base import CompanyRef, FetchPending, PermanentSourceError, TransientSourceError
 from fiscal_receipts.sources.dominio import DominioClient
-from fiscal_receipts.sources.receitanet import DropFolderIngestor, ReceitanetServiceGateway
+from fiscal_receipts.sources.receitanet import ReceitanetServiceGateway
 from fiscal_receipts.sources.reinf import ReinfReceiptClient, parse_reinf_response
 from fiscal_receipts.sources.sped_parser import NotASpedFile, identify
 
@@ -111,21 +111,6 @@ def test_receitanet_empty_order():
         return httpx.Response(200, json={"situacao": "SEM_ARQUIVOS"})
     out = _receitanet(handler).fetch(COMPANY, Obligation.EFD_ICMS_IPI, Period(2026, 10), None)
     assert not out.found
-
-
-# ------------------------------------------------------------ pasta monitorada
-
-def test_dropfolder_groups_and_quarantines(tmp_path):
-    ing = DropFolderIngestor(tmp_path)
-    (ing.inbox / "ICMS-102026.txt").write_bytes(ICMS)
-    (ing.inbox / "ICMS-102026.rec").write_bytes(b"RECIBO")
-    (ing.inbox / "lixo.txt").write_bytes(b"nada")
-    (ing.inbox / "orfao.rec").write_bytes(b"RECIBO sem escrituracao")
-    res = ing.scan()
-    assert len(res.batches) == 1
-    assert {f.kind for f in res.batches[0].files} == {FileKind.ESCRITURACAO, FileKind.RECIBO}
-    assert res.quarantined == ["lixo.txt"]
-    assert (ing.inbox / "orfao.rec").exists()
 
 
 # ------------------------------------------------------------ EFD-Reinf

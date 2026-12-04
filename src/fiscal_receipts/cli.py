@@ -9,6 +9,7 @@ import os
 import signal
 import sys
 import threading
+import time
 from pathlib import Path
 
 import click
@@ -286,18 +287,90 @@ def worker(interval: int | None) -> None:
     """Executa ciclos periodicamente até receber SIGTERM/SIGINT."""
     ctx = _ctx()
     minutes = interval or ctx.settings.worker_interval_minutes
+    scan = ctx.settings.dropfolder_scan_seconds if ctx.orchestrator.dropfolder else None
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
     log = logging.getLogger("fiscal_receipts.worker")
-    log.info("worker iniciado; intervalo de %s min", minutes)
+    log.info("worker iniciado; ciclo completo a cada %s min%s", minutes,
+             f"; pasta monitorada a cada {scan} s" if scan else "")
+    next_cycle = 0.0
     while not stop.is_set():
+        now = time.monotonic()
         try:
-            ctx.orchestrator.run_cycle()
+            if now >= next_cycle:
+                ctx.orchestrator.run_cycle()
+                next_cycle = now + minutes * 60
+            elif scan:
+                ingested, quarantined = ctx.orchestrator.ingest_dropfolder()
+                if ingested or quarantined:
+                    log.info("pasta: %s lote(s) importado(s), %s em quarentena", ingested, quarantined)
         except Exception:  # noqa: BLE001
             log.exception("falha no ciclo; nova tentativa no próximo intervalo")
-        stop.wait(minutes * 60)
+            next_cycle = max(next_cycle, now + 60)
+        stop.wait(min(scan or minutes * 60, max(next_cycle - time.monotonic(), 1)))
     log.info("worker encerrado")
+
+
+@main.command("pendencias")
+@click.option("--csv", "csv_path", type=click.Path(dir_okay=False, path_type=Path),
+              help="Grava a lista em CSV (para o operador do ReceitanetBX)")
+def pendencias_cmd(csv_path: Path | None) -> None:
+    """O que solicitar no ReceitanetBX: períodos sem recibo, agrupados em intervalos de datas."""
+    from .pendencias import list_pendencias, to_csv
+
+    items = list_pendencias(_ctx().session_factory)
+    if csv_path:
+        csv_path.write_text(to_csv(items), encoding="utf-8-sig")
+        click.echo(f"{len(items)} pendência(s) gravada(s) em {csv_path}")
+        return
+    for it in items:
+        ranges = ", ".join(f"{a:%d/%m/%Y} a {b:%d/%m/%Y}" for a, b in it.ranges)
+        flag = f"VENCIDO ({len(it.overdue)})" if it.urgent else "no prazo"
+        click.echo(f"{flag:13} {cnpj_mod.fmt(it.cnpj):20} {it.company[:28]:28} {it.obligation.label:28} {ranges}")
+    if not items:
+        click.echo("nada a solicitar")
+
+
+@main.group()
+def pasta() -> None:
+    """Pasta monitorada do ReceitanetBX."""
+
+
+def _dropfolder(ctx: AppContext):  # noqa: ANN202
+    if ctx.orchestrator.dropfolder is None:
+        raise click.ClickException("defina FRA_RECEITANET_MODE=dropfolder")
+    return ctx.orchestrator.dropfolder
+
+
+@pasta.command("status")
+def pasta_status() -> None:
+    """Arquivos na inbox, em quarentena (com motivo) e já processados."""
+    df = _dropfolder(_ctx())
+    st = df.status()
+    click.echo(f"pasta: {df.root.resolve()}")
+    click.echo(f"inbox: {len(st['inbox'])}  quarentena: {len(st['quarentena'])}  processados: {len(st['processados'])}")
+    for item in st["quarentena"]:
+        click.echo(f"  QUARENTENA  {item}")
+    for item in st["inbox"]:
+        click.echo(f"  INBOX       {item}")
+
+
+@pasta.command("importar")
+def pasta_importar() -> None:
+    """Lê a pasta agora (sem esperar o worker)."""
+    ingested, quarantined = _ctx().orchestrator.ingest_dropfolder()
+    click.echo(f"importados={ingested} quarentena={quarantined}")
+
+
+@pasta.command("reprocessar")
+def pasta_reprocessar() -> None:
+    """Devolve a quarentena para a inbox (ex.: depois de cadastrar a empresa que faltava)."""
+    ctx = _ctx()
+    n = _dropfolder(ctx).requeue_quarantine()
+    with ctx.session_factory.begin() as s:
+        audit.record(s, _actor(), "dropfolder.requeue", "quarentena", files=n)
+    click.echo(f"{n} arquivo(s) devolvido(s) para a inbox; serão lidos no próximo ciclo (ou: fra pasta importar)")
 
 
 @main.command("alerts")

@@ -89,3 +89,11 @@ def test_company_page_shows_procuracao(client):
     assert "procuração" in r.text and "vencida em 01/01/2020" in r.text
     r = c.get("/", auth=("ana", PW))
     assert "renovar no e-CAC" in r.text
+
+
+def test_pendencias_page_and_csv(client):
+    c, _ = client
+    r = c.get("/pendencias", auth=("ana", PW))
+    assert r.status_code == 200 and "O que solicitar no ReceitanetBX" in r.text
+    r = c.get("/pendencias.csv", auth=("ana", PW))
+    assert r.status_code == 200 and "data_inicial" in r.text and "attachment" in r.headers["Content-Disposition"]

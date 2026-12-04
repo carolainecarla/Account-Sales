@@ -21,7 +21,8 @@ services:
     environment:
       FRA_DATABASE_URL_FILE: /run/secrets/database_url  # postgresql+psycopg://fra:<senha>@db:5432/fra
     secrets: [database_url, fra_master_key, dashboard_users, dashboard_secret]
-    volumes: ["./data/receitanet:/app/data/receitanet"]
+    # compartilhamento onde o ReceitanetBX desktop grava os downloads (inbox/)
+    volumes: ["/mnt/receitanet:/mnt/receitanet"]
     depends_on: [db]
     read_only: true
     tmpfs: [/tmp]
@@ -36,6 +37,7 @@ services:
       FRA_DATABASE_URL_FILE: /run/secrets/database_url  # postgresql+psycopg://fra:<senha>@db:5432/fra
     secrets: [database_url, fra_master_key, dashboard_users, dashboard_secret]
     ports: ["127.0.0.1:8000:8000"]
+    volumes: ["/mnt/receitanet:/mnt/receitanet:ro"]  # só leitura: a tela de pendências mostra a pasta
     depends_on: [db]
     read_only: true
     tmpfs: [/tmp]

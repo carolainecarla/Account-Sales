@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Pendências — ReceitanetBX{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>O que solicitar no ReceitanetBX</h1>
+  <p class="muted">Períodos sem recibo, agrupados em intervalos de datas. No ReceitanetBX: perfil <b>procurador</b>,
+  informe o CNPJ do cliente, o sistema e o intervalo; os arquivos baixados para a pasta monitorada são importados sozinhos.</p>
+  <p><a href="/pendencias.csv">Baixar CSV</a></p>
+  <table>
+    <tr><th>Situação</th><th>Empresa</th><th>CNPJ</th><th>Obrigação</th><th>Intervalos a solicitar</th><th>Períodos</th></tr>
+    {% for it in items %}
+    <tr>
+      <td>{% if it.urgent %}<span class="badge MISSING">Vencido ({{ it.overdue|length }})</span>{% else %}<span class="badge NOT_FOUND">No prazo</span>{% endif %}</td>
+      <td><a href="/empresas/{{ it.cnpj }}">{{ it.company }}</a></td>
+      <td class="mono">{{ it.cnpj|cnpj }}</td>
+      <td>{{ it.obligation.label }}</td>
+      <td>{% for a, b in it.ranges %}{{ a.strftime('%d/%m/%Y') }} a {{ b.strftime('%d/%m/%Y') }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+      <td class="mono muted">{{ it.periods|join(' ') }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">Nada a solicitar.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% if folder %}
+<div class="card">
+  <h2>Pasta monitorada</h2>
+  <p>Na inbox: <b>{{ folder.inbox|length }}</b> · Em quarentena: <b>{{ folder.quarentena|length }}</b> · Processados: <b>{{ folder.processados|length }}</b></p>
+  {% if folder.quarentena %}
+  <table>
+    <tr><th>Arquivo em quarentena — motivo</th></tr>
+    {% for q in folder.quarentena %}<tr><td class="mono">{{ q }}</td></tr>{% endfor %}
+  </table>
+  <p class="muted">Depois de resolver (ex.: cadastrar a empresa), rode <span class="mono">fra pasta reprocessar</span>.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
