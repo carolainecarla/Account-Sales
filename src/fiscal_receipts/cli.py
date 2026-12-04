@@ -292,8 +292,9 @@ def worker(interval: int | None) -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
     log = logging.getLogger("fiscal_receipts.worker")
-    log.info("worker iniciado; ciclo completo a cada %s min%s", minutes,
-             f"; pasta monitorada a cada {scan} s" if scan else "")
+    log.info("worker iniciado; ciclo completo a cada %s min%s%s", minutes,
+             f"; pasta monitorada a cada {scan} s" if scan else "",
+             f"; alertas por e-mail para {len(ctx.notifier.recipients)} destinatário(s)" if ctx.notifier else "")
     next_cycle = 0.0
     while not stop.is_set():
         now = time.monotonic()
@@ -301,6 +302,11 @@ def worker(interval: int | None) -> None:
             if now >= next_cycle:
                 ctx.orchestrator.run_cycle()
                 next_cycle = now + minutes * 60
+                if ctx.notifier:
+                    try:
+                        ctx.notifier.run()
+                    except Exception:  # noqa: BLE001
+                        log.exception("falha ao enviar alerta por e-mail; nova tentativa no próximo ciclo")
             elif scan:
                 ingested, quarantined = ctx.orchestrator.ingest_dropfolder()
                 if ingested or quarantined:
@@ -391,6 +397,24 @@ def alerts_cmd() -> None:
         click.echo(f"PROCUR.  {cnpj_mod.fmt(p.company.cnpj)} {p.company.name[:30]:30} {p.valid_until:%d/%m/%Y} {state}")
     if any(a[k] for k in ("missing", "failed", "expiring_certificates", "procuracoes")):
         sys.exit(2)
+
+
+@main.command("notificar")
+@click.option("--teste", is_flag=True, help="Só envia um e-mail de teste (confere SMTP e destinatários)")
+def notificar(teste: bool) -> None:
+    """Envia agora, por e-mail, a lista de alertas em aberto (o worker faz isso sozinho)."""
+    ctx = _ctx()
+    if ctx.notifier is None:
+        raise click.ClickException("defina FRA_ALERT_EMAIL_TO, FRA_ALERT_EMAIL_FROM e FRA_SMTP_HOST")
+    try:
+        if teste:
+            ctx.notifier.send_test()
+            click.echo(f"e-mail de teste enviado para {', '.join(ctx.notifier.recipients)}")
+            return
+        r = ctx.notifier.run(force=True)
+    except Exception as exc:  # noqa: BLE001
+        raise click.ClickException(f"falha no envio: {exc}") from exc
+    click.echo(f"{r.reason}: {r.open_items} alerta(s) em aberto, {r.new_items} novo(s)")
 
 
 @main.command("audit-verify")

@@ -23,6 +23,7 @@ SECRET_FIELDS = {
     "dominio_client_secret",
     "dashboard_secret",
     "dashboard_users",
+    "smtp_password",
 }
 
 
@@ -117,6 +118,18 @@ class Settings(BaseModel):
     # novas (ex.: "escritorio"). Vazio = empresas novas usam o A1 da própria empresa.
     default_procurador: str | None = None
     procuracao_expiry_warning_days: int = 45
+
+    # Alertas por e-mail (vazio = desligado)
+    alert_email_to: str | None = None        # destinatários separados por vírgula
+    alert_email_from: str | None = None
+    alert_digest_hour: int = Field(default=8, ge=0, le=23)  # lembrete diário enquanto houver pendência
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
+    smtp_user: str | None = None
+    smtp_password: SecretStr | None = None
+    timezone: str = "America/Sao_Paulo"
+    dashboard_url: str | None = None          # link no e-mail (ex.: https://recibos.escritorio.local)
 
     # Dashboard
     dashboard_users: SecretStr | None = None   # "ana:scrypt$...;joao:scrypt$..."

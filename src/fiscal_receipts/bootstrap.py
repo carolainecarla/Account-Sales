@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from .config import Settings, load_settings
 from .db import init_db, make_engine, make_session_factory
 from .domain import Obligation
+from .notify import AlertNotifier, build_notifier
 from .orchestrator import Orchestrator
 from .security.vault import CertificateVault, build_store
 from .sources.base import RateLimiter, ReceiptSource
@@ -32,6 +33,7 @@ class AppContext:
     storage: ReceiptStorage
     orchestrator: Orchestrator
     dominio: DominioClient | None
+    notifier: AlertNotifier | None = None
 
 
 def build_sources(settings: Settings) -> tuple[list[ReceiptSource], DropFolderIngestor | None]:
@@ -79,4 +81,5 @@ def build_context(settings: Settings | None = None, actor: str = "worker") -> Ap
             settings.dominio_client_id, settings.dominio_client_secret.get_secret_value(),
             settings.dominio_token_url, settings.dominio_audience, settings.dominio_api_base,
         )
-    return AppContext(settings, engine, sf, vault, storage, orch, dominio)
+    notifier = build_notifier(settings, sf, orch.alerts, actor=actor)
+    return AppContext(settings, engine, sf, vault, storage, orch, dominio, notifier)

@@ -20,7 +20,7 @@ services:
     env_file: .env
     environment:
       FRA_DATABASE_URL_FILE: /run/secrets/database_url  # postgresql+psycopg://fra:<senha>@db:5432/fra
-    secrets: [database_url, fra_master_key, dashboard_users, dashboard_secret]
+    secrets: [database_url, fra_master_key, dashboard_users, dashboard_secret, smtp_password]
     # compartilhamento onde o ReceitanetBX desktop grava os downloads (inbox/)
     volumes: ["/mnt/receitanet:/mnt/receitanet"]
     depends_on: [db]
@@ -47,6 +47,7 @@ services:
 secrets:
   db_password: {file: ./secrets/db_password}
   database_url: {file: ./secrets/database_url}
+  smtp_password: {file: ./secrets/smtp_password}  # senha da conta que envia os alertas (pode ficar vazio)
   fra_master_key: {file: ./secrets/fra_master_key}
   dashboard_users: {file: ./secrets/dashboard_users}
   dashboard_secret: {file: ./secrets/dashboard_secret}

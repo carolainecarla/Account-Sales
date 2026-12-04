@@ -65,6 +65,7 @@ Código em `src/fiscal_receipts/`:
 | `sources/reinf.py` | Consulta de recibos da EFD-Reinf |
 | `sources/dominio.py` | Cliente da API do Domínio |
 | `orchestrator.py` | Planejamento, execução concorrente, retentativas, alertas |
+| `notify.py` | Alertas por e-mail (problema novo na hora + lembrete diário) |
 | `storage.py` | Local (gravação atômica) e S3/MinIO (SSE/KMS) |
 | `audit.py` | Trilha de auditoria à prova de adulteração (hash chain) |
 | `web/` | Dashboard (FastAPI + Jinja2) |
@@ -75,7 +76,7 @@ Código em `src/fiscal_receipts/`:
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -e ".[postgres,s3,dev]"
-pytest                      # 89 testes; para PostgreSQL: FRA_TEST_DATABASE_URL=postgresql+psycopg://...
+pytest                      # 95 testes; para PostgreSQL: FRA_TEST_DATABASE_URL=postgresql+psycopg://...
 ```
 
 ### Conhecer em 1 minuto (dados fictícios, fontes simuladas)
@@ -193,6 +194,35 @@ Garantias do modo pasta:
 * **Sem certificado no servidor para o SPED:** no modo pasta o certificado do
   escritório fica só na máquina do ReceitanetBX. O cofre do servidor só precisa dele
   para a EFD-Reinf, que continua sendo consultada direto pela API.
+
+## Alertas por e-mail
+
+Com `FRA_ALERT_EMAIL_TO` preenchido, o worker manda e-mail:
+
+* **na hora** em que surge um problema novo: período que passou a *ausente* (prazo +
+  carência vencidos), erro de consulta, certificado ou procuração vencendo;
+* **um lembrete por dia** (`FRA_ALERT_DIGEST_HOUR`, padrão 8 h, horário de Brasília)
+  enquanto houver algo em aberto, com a lista completa e os itens novos marcados com `*`.
+
+O mesmo problema não é avisado a cada ciclo; se for resolvido e voltar, é avisado de
+novo. Se o SMTP falhar, nada é dado como avisado e o próximo ciclo tenta outra vez.
+Cada envio vai para a auditoria (destinatários e contagens, nunca o conteúdo).
+
+```bash
+# .env (não versionado)
+FRA_ALERT_EMAIL_TO=fulana@exemplo.com            # vários: separados por vírgula
+FRA_ALERT_EMAIL_FROM=recibos@escritorio.com.br
+FRA_SMTP_HOST=smtp.escritorio.com.br  FRA_SMTP_PORT=587  FRA_SMTP_SECURITY=starttls
+FRA_SMTP_USER=recibos@escritorio.com.br
+FRA_SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+FRA_DASHBOARD_URL=https://recibos.escritorio.local
+
+fra notificar --teste    # confere SMTP e destinatário
+fra notificar            # manda agora a lista em aberto
+```
+
+O remetente deve ser uma conta do domínio do escritório (com SPF/DKIM), senão o
+e-mail tende a cair no spam de quem recebe.
 
 Toda a configuração está em [`.env.example`](.env.example). Segredos aceitam a forma
 `FRA_<NOME>_FILE` (Docker/Kubernetes secrets). Há `Dockerfile` e `docker-compose.yml`

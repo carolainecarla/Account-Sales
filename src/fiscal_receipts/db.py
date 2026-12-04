@@ -161,6 +161,16 @@ class Receipt(Base):
     company: Mapped[Company] = relationship()
 
 
+class AlertNotification(Base):
+    """Alertas já avisados por e-mail (evita repetir o mesmo aviso a cada ciclo)."""
+
+    __tablename__ = "alert_notifications"
+
+    key: Mapped[str] = mapped_column(String(300), primary_key=True)
+    first_sent_at: Mapped[datetime] = mapped_column(TZDateTime)
+    last_sent_at: Mapped[datetime] = mapped_column(TZDateTime)
+
+
 class AuditEvent(Base):
     """Trilha de auditoria encadeada por hash (evidência de adulteração)."""
 

@@ -63,6 +63,11 @@ na tabela de ameaças:
   a auditoria nunca registra conteúdo de documentos nem segredos (há bloqueio no código).
 * **Rastreabilidade:** quem baixou qual recibo, quando — atende a pedidos de titulares
   e investigações.
+* **Alertas por e-mail:** levam só CNPJ, razão social, obrigação, período e a
+  mensagem de erro — nada de conteúdo das escriturações. Mande para contas
+  nominais do escritório; um endereço pessoal (ex.: Gmail) coloca esses dados num
+  provedor fora do controle do escritório, o que deve constar no registro de
+  operações de tratamento. A senha SMTP entra por `FRA_SMTP_PASSWORD_FILE`.
 * **Retenção:** defina política (ex.: 5 anos + prazo decadencial/prescricional) e
   aplique lifecycle no bucket.
 * **Encerramento de cliente:** `fra cert remove cnpj:<CNPJ>` + inativar a empresa;
