@@ -236,6 +236,18 @@ class CertificateMaterial:
         self.password.wipe()
 
 
+def _check_holder(info: CertificateInfo, expected: str) -> None:
+    doc = cnpj_mod.normalize(expected)
+    if len(doc) == 11 and doc.isdigit():
+        if info.cpf != doc:
+            raise CertificateMismatch(f"titular do certificado ({info.cpf or 'sem CPF'}) não é o CPF {doc}")
+        return
+    cnpj_mod.validate(doc)
+    if not info.cnpj or cnpj_mod.root(info.cnpj) != cnpj_mod.root(doc):
+        found = cnpj_mod.fmt(info.cnpj) if info.cnpj else "sem CNPJ"
+        raise CertificateMismatch(f"titular do certificado ({found}) não é o CNPJ {cnpj_mod.fmt(doc)}")
+
+
 def owner_ref_for_cnpj(cnpj: str) -> str:
     return f"cnpj:{cnpj_mod.validate(cnpj)}"
 
@@ -267,7 +279,13 @@ class CertificateVault:
         password: bytes,
         actor: str,
         allow_expired: bool = False,
+        expected_holder: str | None = None,
     ) -> CertificateInfo:
+        """Valida e guarda um PFX.
+
+        ``expected_holder`` (CPF ou CNPJ) confere o titular do certificado do procurador:
+        deve ser exatamente o documento que recebeu as procurações no e-CAC.
+        """
         info = inspect_pfx(pfx, password)
         now = self._clock()
         if not allow_expired and not info.is_valid_at(now):
@@ -280,6 +298,8 @@ class CertificateVault:
                 raise CertificateMismatch(
                     f"certificado pertence a {cnpj_mod.fmt(info.cnpj)}, não a {cnpj_mod.fmt(expected)}"
                 )
+        if expected_holder:
+            _check_holder(info, expected_holder)
         self.store.put(owner_ref, _pack(pfx, password))
         with self._sf.begin() as s:
             row = s.execute(select(Certificate).where(Certificate.owner_ref == owner_ref)).scalar_one_or_none()

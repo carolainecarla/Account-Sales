@@ -109,6 +109,10 @@ class Settings(BaseModel):
     min_seconds_between_calls: float = 2.0  # por fonte; evita bloqueio por excesso de requisições
     due_day_efd_icms_ipi: int = 25
     cert_expiry_warning_days: int = 30
+    # Modo procurador: alias do certificado do escritório usado por padrão nas empresas
+    # novas (ex.: "escritorio"). Vazio = empresas novas usam o A1 da própria empresa.
+    default_procurador: str | None = None
+    procuracao_expiry_warning_days: int = 45
 
     # Dashboard
     dashboard_users: SecretStr | None = None   # "ana:scrypt$...;joao:scrypt$..."

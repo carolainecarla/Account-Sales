@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -18,6 +19,8 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     event,
+    inspect,
+    text,
 )
 from sqlalchemy.engine import Engine
 from sqlalchemy.types import TypeDecorator
@@ -61,6 +64,8 @@ class Company(Base):
     obligations: Mapped[str] = mapped_column(String(200))  # CSV de Obligation
     auth_mode: Mapped[str] = mapped_column(String(20), default=AuthMode.OWN_CERTIFICATE.value)
     procurador_alias: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    # Validade da procuração eletrônica outorgada no e-CAC (o cliente pode revogá-la antes).
+    procuracao_valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     dominio_linked: Mapped[bool] = mapped_column(Boolean, default=False)
     dominio_last_check: Mapped[datetime | None] = mapped_column(TZDateTime, nullable=True)
     dominio_status: Mapped[str | None] = mapped_column(String(200), nullable=True)
@@ -199,5 +204,14 @@ def make_session_factory(engine: Engine) -> sessionmaker:
     return sessionmaker(bind=engine, expire_on_commit=False, future=True)
 
 
+# Colunas adicionadas depois da primeira versão: (tabela, coluna, DDL do tipo).
+_ADDED_COLUMNS = [("companies", "procuracao_valid_until", "DATE")]
+
+
 def init_db(engine: Engine) -> None:
     Base.metadata.create_all(engine)
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, column, ddl in _ADDED_COLUMNS:
+            if column not in {c["name"] for c in insp.get_columns(table)}:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))

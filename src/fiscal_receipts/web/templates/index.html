@@ -6,7 +6,14 @@
   {% endfor %}
 </div>
 
-{% if alerts.missing or alerts.failed or alerts.expiring_certificates %}
+{% if alerts.diagnoses %}
+<div class="card">
+  <h2>Diagnóstico</h2>
+  {% for d in alerts.diagnoses %}<p><span class="badge FAILED">Atenção</span> {{ d }}</p>{% endfor %}
+</div>
+{% endif %}
+
+{% if alerts.missing or alerts.failed or alerts.expiring_certificates or alerts.procuracoes %}
 <div class="card">
   <h2>Alertas</h2>
   <table>
@@ -20,8 +27,15 @@
         <td>{{ Obligation(j.obligation).label }} — {{ j.period }}: <span class="muted">{{ j.last_error }}</span></td></tr>
     {% endfor %}
     {% for cert in alerts.expiring_certificates %}
-    <tr><td><span class="badge FAILED">Certificado</span></td><td class="mono">{{ cert.owner_ref }}</td>
-        <td>vence em {{ cert.not_after.strftime('%d/%m/%Y') }} ({{ (cert.not_after - now()).days }} dias)</td></tr>
+    <tr><td><span class="badge {{ 'MISSING' if (cert.not_after - now()).days < 0 else 'FAILED' }}">Certificado</span></td><td class="mono">{{ cert.owner_ref }}</td>
+        <td>vence em {{ cert.not_after.strftime('%d/%m/%Y') }} ({{ (cert.not_after - now()).days }} dias) —
+            usado por <b>{{ alerts.certificate_dependents.get(cert.owner_ref, 0) }}</b> empresa(s)</td></tr>
+    {% endfor %}
+    {% for p in alerts.procuracoes %}
+    <tr><td><span class="badge {{ 'MISSING' if p.expired else 'FAILED' }}">Procuração</span></td>
+        <td><a href="/empresas/{{ p.company.cnpj }}">{{ p.company.name }}</a></td>
+        <td>{{ 'venceu' if p.expired else 'vence' }} em {{ p.valid_until.strftime('%d/%m/%Y') }}
+            {% if not p.expired %}({{ p.days_left }} dias){% endif %} — renovar no e-CAC</td></tr>
     {% endfor %}
   </table>
 </div>

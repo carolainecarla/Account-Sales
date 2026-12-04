@@ -30,7 +30,24 @@ o Vault Transit e mantenha aqui apenas a orquestração.
 | Revogação de acesso | cliente troca o certificado | cliente revoga a procuração no e-CAC |
 | Dependência | cliente entrega PFX + senha | procuração válida para cada serviço |
 
-Recomendação: `PROCURADOR` como padrão onde a RFB aceitar, `OWN_CERTIFICATE` como exceção.
+**Configuração adotada pelo escritório:** `PROCURADOR` como padrão (as procurações
+cobrem download de SPED e EFD-Reinf), `OWN_CERTIFICATE` só para clientes sem procuração.
+
+### Cuidados extras com o certificado único do escritório
+
+Um certificado que acessa toda a carteira é um alvo mais valioso. Além do que já está
+na tabela de ameaças:
+
+* **Use o backend HashiCorp Vault (ou HSM)**, não o cofre local, e restrinja a política
+  do Vault ao processo do worker.
+* **Titular conferido:** `fra cert import --procurador ... --titular <CNPJ/CPF>` recusa
+  certificado de titular diferente do outorgado nas procurações.
+* **Vencimento é parada total:** acompanhe `fra cert list --expiring 60` e renove com
+  antecedência. O alerta mostra quantas empresas serão afetadas.
+* **Revisão da trilha:** cada `certificate.checkout` registra o CNPJ do cliente
+  consultado. Consultas de CNPJs fora da carteira indicam uso indevido.
+* **Procurações:** registre a validade (`procuracao_validade`). O cliente pode revogar
+  a qualquer momento; o diagnóstico de recusas aponta quais procurações conferir.
 
 ## LGPD
 

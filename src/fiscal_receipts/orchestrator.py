@@ -33,7 +33,7 @@ from . import audit
 from . import cnpj as cnpj_mod
 from .config import Settings
 from .db import Company, FetchJob, Receipt, utcnow
-from .domain import JobStatus, Obligation, Period
+from .domain import AuthMode, JobStatus, Obligation, Period
 from .fiscal_calendar import delivery_deadline, periods_to_check
 from .security.pfx import InvalidCertificate
 from .security.vault import CertificateVault, SecretNotFound, VaultError
@@ -256,7 +256,12 @@ class Orchestrator:
                 job = s.get(FetchJob, job_id)
                 if exc.transient:
                     return self._retry(job, str(exc))
-                return self._fail(s, job, str(exc), target)
+                message = str(exc)
+                if company.auth_mode == AuthMode.PROCURADOR.value:
+                    message += (" | Modo procurador: se só esta empresa falhou, confira se a procuração "
+                                "eletrônica dela continua válida no e-CAC; se todas falharam, o problema "
+                                "é o certificado do escritório.")
+                return self._fail(s, job, message, target)
         except (_Permanent, SecretNotFound, InvalidCertificate, VaultError, ValueError) as exc:
             with self._sf.begin() as s:
                 return self._fail(s, s.get(FetchJob, job_id), str(exc), target)
@@ -401,10 +406,48 @@ class Orchestrator:
                 .where(FetchJob.status.in_([JobStatus.MISSING.value, JobStatus.FAILED.value]), Company.active.is_(True))
                 .order_by(Company.name, FetchJob.obligation, FetchJob.period)
             ).all()
+            active = list(s.execute(select(Company).where(Company.active.is_(True))).scalars())
         missing = [(c, j) for j, c in rows if j.status == JobStatus.MISSING.value]
         failed = [(c, j) for j, c in rows if j.status == JobStatus.FAILED.value]
         expiring = self.vault.expiring(self.settings.cert_expiry_warning_days) if self.vault else []
-        return {"missing": missing, "failed": failed, "expiring_certificates": expiring}
+
+        from .companies import procuracao_alerts
+
+        dependents: dict[str, list[Company]] = {}
+        for c in active:
+            try:
+                dependents.setdefault(c.credential_ref, []).append(c)
+            except ValueError:
+                continue
+        return {
+            "missing": missing,
+            "failed": failed,
+            "expiring_certificates": expiring,
+            "procuracoes": procuracao_alerts(
+                self._sf, self._clock().date(), self.settings.procuracao_expiry_warning_days
+            ),
+            "certificate_dependents": {ref: len(cs) for ref, cs in dependents.items()},
+            "diagnoses": self._diagnose(failed, dependents),
+        }
+
+    @staticmethod
+    def _diagnose(failed: list[tuple[Company, FetchJob]], dependents: dict[str, list[Company]]) -> list[str]:
+        """Distingue falha do certificado do escritório de falha de procuração de um cliente."""
+        out: list[str] = []
+        failing: dict[str, set[str]] = {}
+        for c, _ in failed:
+            if c.auth_mode == AuthMode.PROCURADOR.value:
+                failing.setdefault(c.credential_ref, set()).add(c.cnpj)
+        for ref, cnpjs in failing.items():
+            total = len(dependents.get(ref, []))
+            if total >= 2 and len(cnpjs) >= 0.8 * total:
+                out.append(f"{ref}: {len(cnpjs)} de {total} empresas com erro — provável problema no "
+                           "certificado do escritório (validade, revogação ou senha).")
+            else:
+                names = ", ".join(cnpj_mod.fmt(c) for c in sorted(cnpjs))
+                out.append(f"{ref}: erro em {len(cnpjs)} de {total} empresas ({names}) — confira as "
+                           "procurações dessas empresas no e-CAC.")
+        return out
 
 
 class _Permanent(Exception):

@@ -7,7 +7,7 @@ from conftest import CNPJ_A
 from fiscal_receipts.bootstrap import build_context
 from fiscal_receipts.companies import upsert_company
 from fiscal_receipts.db import AuditEvent, Receipt
-from fiscal_receipts.domain import Obligation
+from fiscal_receipts.domain import AuthMode, Obligation
 from fiscal_receipts.web.app import create_app
 from fiscal_receipts.web.auth import csrf_token, hash_password, verify_password
 
@@ -78,3 +78,14 @@ def test_bruteforce_throttle(client):
     for _ in range(10):
         c.get("/", auth=("ana", "x"))
     assert c.get("/", auth=("ana", PW)).status_code == 429
+
+
+def test_company_page_shows_procuracao(client):
+    from datetime import date
+    c, ctx = client
+    upsert_company(ctx.session_factory, CNPJ_A, "Empresa Alfa", [Obligation.EFD_ICMS_IPI], "t",
+                   AuthMode.PROCURADOR, "escritorio", procuracao_valid_until=date(2020, 1, 1))
+    r = c.get(f"/empresas/{CNPJ_A}", auth=("ana", PW))
+    assert "procuração" in r.text and "vencida em 01/01/2020" in r.text
+    r = c.get("/", auth=("ana", PW))
+    assert "renovar no e-CAC" in r.text

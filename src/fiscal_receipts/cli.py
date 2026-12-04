@@ -17,7 +17,14 @@ from sqlalchemy import select
 from . import audit
 from . import cnpj as cnpj_mod
 from .bootstrap import AppContext, build_context
-from .companies import check_dominio, import_csv, link_dominio, upsert_company
+from .companies import (
+    check_dominio,
+    import_csv,
+    link_dominio,
+    parse_date,
+    switch_to_procurador,
+    upsert_company,
+)
 from .config import load_settings
 from .db import Company
 from .domain import AuthMode, Obligation
@@ -93,27 +100,54 @@ def empresa() -> None:
 @click.argument("cnpj")
 @click.option("--nome", required=True)
 @click.option("--obrigacoes", required=True, help="Ex.: EFD_ICMS_IPI,EFD_CONTRIBUICOES,ECD,ECF,EFD_REINF")
-@click.option("--modo", type=click.Choice([m.value for m in AuthMode]), default=AuthMode.OWN_CERTIFICATE.value)
+@click.option("--modo", type=click.Choice([m.value for m in AuthMode]),
+              help="Padrão: PROCURADOR se FRA_DEFAULT_PROCURADOR estiver definido; senão OWN_CERTIFICATE")
 @click.option("--procurador", help="Alias do certificado do procurador (modo PROCURADOR)")
+@click.option("--procuracao-validade", help="Validade da procuração no e-CAC (AAAA-MM-DD ou DD/MM/AAAA)")
 @click.option("--inativa", is_flag=True)
-def empresa_add(cnpj: str, nome: str, obrigacoes: str, modo: str, procurador: str | None, inativa: bool) -> None:
+def empresa_add(cnpj: str, nome: str, obrigacoes: str, modo: str | None, procurador: str | None,
+                procuracao_validade: str | None, inativa: bool) -> None:
     ctx = _ctx()
     try:
         row, created = upsert_company(
             ctx.session_factory, cnpj, nome, Obligation.parse_list(obrigacoes), _actor(),
-            AuthMode(modo), procurador, active=not inativa,
+            AuthMode(modo) if modo else None, procurador, active=not inativa,
+            procuracao_valid_until=parse_date(procuracao_validade),
+            default_procurador=ctx.settings.default_procurador,
         )
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
-    click.echo(f"{'criada' if created else 'atualizada'}: {cnpj_mod.fmt(row.cnpj)} {row.name}")
+    mode = f"procurador:{row.procurador_alias}" if row.procurador_alias else "A1 próprio"
+    click.echo(f"{'criada' if created else 'atualizada'}: {cnpj_mod.fmt(row.cnpj)} {row.name} [{mode}]")
+
+
+@empresa.command("usar-procurador")
+@click.argument("alias")
+@click.argument("cnpjs", nargs=-1)
+@click.option("--todas", is_flag=True, help="Todas as empresas ativas")
+@click.option("--procuracao-validade", help="Validade comum das procurações (AAAA-MM-DD ou DD/MM/AAAA)")
+def empresa_usar_procurador(alias: str, cnpjs: tuple[str, ...], todas: bool, procuracao_validade: str | None) -> None:
+    """Passa empresas para o modo PROCURADOR com o certificado ALIAS."""
+    if bool(cnpjs) == todas:
+        raise click.ClickException("informe os CNPJs OU --todas")
+    ctx = _ctx()
+    try:
+        n = switch_to_procurador(ctx.session_factory, alias, _actor(), list(cnpjs) or None,
+                                 parse_date(procuracao_validade))
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"{n} empresa(s) agora usam procurador:{alias}")
+    if ctx.vault and not any(c.owner_ref == f"procurador:{alias}" for c in ctx.vault.list()):
+        click.echo(f"Atenção: importe o certificado: fra cert import --procurador {alias} --pfx <arquivo>", err=True)
 
 
 @empresa.command("import-csv")
 @click.argument("path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 def empresa_import(path: Path) -> None:
-    """Importa CSV (cnpj;nome;obrigacoes;modo;procurador)."""
+    """Importa CSV (cnpj;nome;obrigacoes;modo;procurador;procuracao_validade)."""
     ctx = _ctx()
-    report = import_csv(ctx.session_factory, path.read_text(encoding="utf-8-sig"), _actor())
+    report = import_csv(ctx.session_factory, path.read_text(encoding="utf-8-sig"), _actor(),
+                        ctx.settings.default_procurador)
     click.echo(f"criadas={report.created} atualizadas={report.updated} erros={len(report.errors)}")
     for e in report.errors:
         click.echo(f"  {e}", err=True)
@@ -125,7 +159,10 @@ def empresa_list() -> None:
     with ctx.session_factory() as s:
         for c in s.execute(select(Company).order_by(Company.name)).scalars():
             flag = "" if c.active else " (inativa)"
-            click.echo(f"{cnpj_mod.fmt(c.cnpj):20} {c.name[:40]:40} {c.auth_mode:16} {c.obligations}{flag}")
+            mode = f"procurador:{c.procurador_alias}" if c.procurador_alias else "A1 próprio"
+            if c.procurador_alias:
+                mode += f" até {c.procuracao_valid_until:%d/%m/%Y}" if c.procuracao_valid_until else " (validade ?)"
+            click.echo(f"{cnpj_mod.fmt(c.cnpj):20} {c.name[:36]:36} {mode:36} {c.obligations}{flag}")
 
 
 # ---------------------------------------------------------------- certificados
@@ -150,14 +187,19 @@ def _read_password(password_env: str | None) -> bytes:
 @click.option("--procurador", help="Alias para o certificado do procurador (escritório)")
 @click.option("--pfx", "pfx_path", required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--password-env", help="Ler a senha desta variável de ambiente (automação). Padrão: prompt oculto.")
-def cert_import(cnpj: str | None, procurador: str | None, pfx_path: Path, password_env: str | None) -> None:
-    """Importa e valida um PFX (senha, validade, CNPJ do titular)."""
+@click.option("--titular", help="CNPJ/CPF que recebeu as procurações (obrigatório com --procurador)")
+def cert_import(cnpj: str | None, procurador: str | None, pfx_path: Path, password_env: str | None,
+                titular: str | None) -> None:
+    """Importa e valida um PFX (senha, validade, titular)."""
     if bool(cnpj) == bool(procurador):
         raise click.ClickException("informe --cnpj OU --procurador")
+    if procurador and not titular:
+        raise click.ClickException("com --procurador informe --titular (CNPJ/CPF outorgado nas procurações)")
     ctx = _ctx()
     try:
         ref = owner_ref_for_cnpj(cnpj) if cnpj else owner_ref_for_procurador(procurador or "")
-        info = ctx.vault.import_certificate(ref, pfx_path.read_bytes(), _read_password(password_env), _actor())
+        info = ctx.vault.import_certificate(ref, pfx_path.read_bytes(), _read_password(password_env), _actor(),
+                                            expected_holder=titular)
     except (InvalidCertificate, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
     reopened = ctx.orchestrator.reopen_for_credential(ref, _actor())
@@ -260,15 +302,21 @@ def worker(interval: int | None) -> None:
 
 @main.command("alerts")
 def alerts_cmd() -> None:
-    """Lista alertas (recibos ausentes, erros, certificados vencendo). Sai com código 2 se houver."""
+    """Lista alertas (recibos ausentes, erros, certificados e procurações vencendo). Sai com 2 se houver."""
     a = _ctx().orchestrator.alerts()
+    for d in a["diagnoses"]:
+        click.echo(f"DIAGNÓSTICO  {d}")
     for c, j in a["missing"]:
         click.echo(f"AUSENTE  {cnpj_mod.fmt(c.cnpj)} {c.name[:30]:30} {j.obligation:18} {j.period}")
     for c, j in a["failed"]:
         click.echo(f"ERRO     {cnpj_mod.fmt(c.cnpj)} {c.name[:30]:30} {j.obligation:18} {j.period}  {j.last_error}")
     for cert_row in a["expiring_certificates"]:
-        click.echo(f"CERT     {cert_row.owner_ref} vence em {cert_row.not_after:%d/%m/%Y}")
-    if any(a.values()):
+        n = a["certificate_dependents"].get(cert_row.owner_ref, 0)
+        click.echo(f"CERT     {cert_row.owner_ref} vence em {cert_row.not_after:%d/%m/%Y} (usado por {n} empresa(s))")
+    for p in a["procuracoes"]:
+        state = "VENCIDA" if p.expired else f"vence em {p.days_left} dia(s)"
+        click.echo(f"PROCUR.  {cnpj_mod.fmt(p.company.cnpj)} {p.company.name[:30]:30} {p.valid_until:%d/%m/%Y} {state}")
+    if any(a[k] for k in ("missing", "failed", "expiring_certificates", "procuracoes")):
         sys.exit(2)
 
 
@@ -313,8 +361,13 @@ def demo(data_dir: Path) -> None:
         (cnpj_mod.with_check_digits("445556660001"), "Serviços Beta S.A.", "EFD_CONTRIBUICOES,ECD,ECF,EFD_REINF"),
         (cnpj_mod.with_check_digits("12ABC34501DE"), "Gama Tecnologia (CNPJ alfanumérico)", "EFD_CONTRIBUICOES,ECD,ECF"),
     ]
-    for cnpj, name, obl in companies:
-        upsert_company(ctx.session_factory, cnpj, name, Obligation.parse_list(obl), "demo")
+    from datetime import date, timedelta
+
+    today = date.today()
+    validity = [today + timedelta(days=700), today + timedelta(days=20), today + timedelta(days=400)]
+    for (cnpj, name, obl), valid_until in zip(companies, validity, strict=True):
+        upsert_company(ctx.session_factory, cnpj, name, Obligation.parse_list(obl), "demo",
+                       procuracao_valid_until=valid_until, default_procurador="escritorio")
     stats = ctx.orchestrator.run_cycle()
     click.echo(json.dumps(stats.as_dict(), ensure_ascii=False))
     click.echo(f"\nPara abrir o dashboard:\n  export FRA_DATABASE_URL=sqlite:///{data_dir / 'demo.db'} "

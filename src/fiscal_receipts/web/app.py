@@ -134,7 +134,8 @@ def create_app(ctx: AppContext) -> FastAPI:
         for j in jobs:
             by_obligation[j.obligation].append(j)
         return render(request, "company.html", user, company=c, by_obligation=by_obligation,
-                      receipts=receipts, cert=cert)
+                      receipts=receipts, cert=cert, today=utcnow().date(),
+                      proc_warn=ctx.settings.procuracao_expiry_warning_days)
 
     @app.get("/recibos/{receipt_id}/download")
     def download(receipt_id: int, user: str = Depends(current_user)) -> Response:
@@ -165,7 +166,8 @@ def create_app(ctx: AppContext) -> FastAPI:
     @app.get("/certificados", response_class=HTMLResponse)
     def certificates(request: Request, user: str = Depends(current_user)) -> HTMLResponse:
         return render(request, "certificates.html", user, certs=ctx.vault.list(),
-                      warn_days=ctx.settings.cert_expiry_warning_days)
+                      warn_days=ctx.settings.cert_expiry_warning_days,
+                      dependents=ctx.orchestrator.alerts()["certificate_dependents"])
 
     @app.get("/auditoria", response_class=HTMLResponse)
     def audit_view(request: Request, user: str = Depends(current_user)) -> HTMLResponse:

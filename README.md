@@ -73,7 +73,7 @@ Código em `src/fiscal_receipts/`:
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -e ".[postgres,s3,dev]"
-pytest                      # 65 testes; para PostgreSQL: FRA_TEST_DATABASE_URL=postgresql+psycopg://...
+pytest                      # 75 testes; para PostgreSQL: FRA_TEST_DATABASE_URL=postgresql+psycopg://...
 ```
 
 ### Conhecer em 1 minuto (dados fictícios, fontes simuladas)
@@ -88,19 +88,31 @@ fra serve        # http://127.0.0.1:8000
 
 ## Operação
 
+O escritório já tem procurações eletrônicas que cobrem o download de SPED e a
+EFD-Reinf, então o **modo procurador é o padrão**: um único certificado do escritório
+atende toda a carteira, e o A1 do cliente fica como exceção.
+
 ```bash
-# 1. Chaves
+# 1. Chaves e padrão do escritório
 fra gen-master-key > secrets/fra_master_key        # guarde também fora do servidor
 export FRA_MASTER_KEY_FILE=secrets/fra_master_key
+export FRA_DEFAULT_PROCURADOR=escritorio           # empresas novas usam o certificado do escritório
 fra init-db
 
-# 2. Carteira
-fra empresa import-csv docs/exemplo-carteira.csv
-fra empresa add 11.222.333/0001-81 --nome "Alfa" --obrigacoes EFD_ICMS_IPI,EFD_CONTRIBUICOES,ECD,ECF,EFD_REINF
+# 2. Certificado do escritório — --titular é o CNPJ/CPF que RECEBEU as procurações;
+#    um certificado de outro titular é recusado na importação. Senha pedida de forma oculta.
+fra cert import --procurador escritorio --titular 99.888.777/0001-00 --pfx escritorio.pfx
 
-# 3. Certificados (a senha é pedida de forma oculta)
-fra cert import --cnpj 11.222.333/0001-81 --pfx alfa.pfx
-fra cert import --procurador escritorio --pfx escritorio.pfx   # modo procurador
+# 3. Carteira (coluna procuracao_validade = validade da procuração no e-CAC)
+fra empresa import-csv docs/exemplo-carteira.csv
+fra empresa add 11.222.333/0001-81 --nome "Alfa" --obrigacoes EFD_ICMS_IPI,ECD,ECF,EFD_REINF \
+    --procuracao-validade 30/06/2028
+fra empresa usar-procurador escritorio --todas     # migra empresas já cadastradas
+fra empresa list                                   # mostra modo e validade da procuração
+
+# Exceção: cliente sem procuração continua com o próprio A1
+fra empresa add 12.ABC.345/01DE-35 --nome "Gama" --obrigacoes ECD,ECF --modo OWN_CERTIFICATE
+fra cert import --cnpj 12.ABC.345/01DE-35 --pfx gama.pfx
 fra cert list --expiring 30
 
 # 4. Domínio (opcional)
@@ -110,7 +122,7 @@ fra dominio verificar
 # 5. Execução
 fra run-once                 # um ciclo
 fra worker                   # loop (systemd/compose); SIGTERM encerra limpo
-fra alerts                   # sai com código 2 se houver alerta (use em monitoração)
+fra alerts                   # ausentes, erros, certificados e procurações vencendo; código 2 se houver
 fra audit-verify
 fra serve --host 127.0.0.1   # atrás de proxy HTTPS
 ```
@@ -125,10 +137,17 @@ de referência (contêineres sem root, `read_only`, sem capabilities, sem core d
   de consultas/dia) não justifica um broker. Jobs ficam no PostgreSQL com constraint
   única, reivindicação por `UPDATE` condicional e *lease*; isso dá idempotência,
   retomada após queda e histórico consultável — com uma peça a menos para operar.
-* **Duas formas de autenticação por empresa.** `OWN_CERTIFICATE` usa o e-CNPJ A1 do
-  cliente. `PROCURADOR` usa **um** certificado do escritório + procuração eletrônica
-  no e-CAC. Onde o serviço aceitar procuração, prefira-o: é uma chave para proteger em
-  vez de centenas, e o cliente não precisa entregar o próprio A1.
+* **Procurador como padrão, A1 do cliente como exceção.** `PROCURADOR` usa **um**
+  certificado do escritório + procuração eletrônica no e-CAC; `OWN_CERTIFICATE` usa o
+  e-CNPJ do cliente. Com um só certificado há uma chave a proteger em vez de centenas,
+  mas ele vira ponto único de falha. Por isso o sistema:
+  - confere o titular na importação (`--titular`);
+  - mostra quantas empresas dependem de cada certificado e alerta o vencimento;
+  - controla a validade de cada procuração (`procuracao_validade`) e alerta antes;
+  - **diagnostica** recusas: se quase todas as empresas do certificado falham, o
+    problema é o certificado do escritório; se são poucas, a procuração delas
+    (vencida ou revogada pelo cliente).
+  Cada uso do certificado do escritório é auditado com o CNPJ do cliente consultado.
 * **Pasta monitorada como caminho padrão do ReceitanetBX.** Identificar o arquivo
   pelo registro `|0000|` funciona com qualquer forma de execução do ReceitanetBX
   (desktop, serviço, linha de comando) e não depende do contrato do web service.
@@ -154,8 +173,11 @@ frequência. O código deixa cada um **configurável**, sem valores mágicos esc
    ajustadas em `FRA_REINF_EVENT_ENDPOINTS`. Valide primeiro em produção restrita.
 3. **Rotas da API do Domínio** (`/integration/v1/activation/...`) e o fluxo OAuth
    contratado com a Thomson Reuters.
-4. **Procuração eletrônica.** Confirme, por serviço (download SPED, EFD-Reinf), que a
-   procuração outorgada cobre a operação antes de mover clientes para `PROCURADOR`.
+4. **Procuração no acesso automatizado.** As procurações cobrem download de SPED e
+   EFD-Reinf; na PoC, confirme com 2 ou 3 clientes que o **web service** de cada fonte
+   aceita o certificado do procurador (no ReceitanetBX, o perfil "procurador" no
+   serviço; na Reinf, consulta com o CNPJ do contribuinte na URL e o certificado do
+   escritório no TLS). Valide antes de migrar a carteira toda.
 5. **Prazos.** `fiscal_calendar.py` não considera feriados e a EFD ICMS/IPI varia por
    UF (`FRA_DUE_DAY_EFD_ICMS_IPI`). Eles só decidem *quando alertar*, não o que baixar.
 
