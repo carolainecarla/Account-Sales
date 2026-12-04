@@ -68,8 +68,10 @@ na tabela de ameaças:
   nominais do escritório; um endereço pessoal (ex.: Gmail) coloca esses dados num
   provedor fora do controle do escritório, o que deve constar no registro de
   operações de tratamento. A senha SMTP entra por `FRA_SMTP_PASSWORD_FILE`.
-* **Retenção:** defina política (ex.: 5 anos + prazo decadencial/prescricional) e
-  aplique lifecycle no bucket.
+* **Retenção:** 5 anos contados de 1º/jan do ano seguinte ao prazo de entrega;
+  descarte diário e auditado (`retention.purge`). Empresa sob fiscalização ou com
+  processo: `fra empresa reter` suspende o descarte. Com S3 versionado, configure a
+  expiração das versões antigas, senão o descarte não apaga de fato.
 * **Encerramento de cliente:** `fra cert remove cnpj:<CNPJ>` + inativar a empresa;
   exporte os recibos para o cliente e aplique a política de retenção.
 

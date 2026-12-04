@@ -10,6 +10,7 @@ import signal
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import click
@@ -163,7 +164,37 @@ def empresa_list() -> None:
             mode = f"procurador:{c.procurador_alias}" if c.procurador_alias else "A1 próprio"
             if c.procurador_alias:
                 mode += f" até {c.procuracao_valid_until:%d/%m/%Y}" if c.procuracao_valid_until else " (validade ?)"
+            if c.retention_hold_reason:
+                flag += f" [guarda suspensa: {c.retention_hold_reason}]"
             click.echo(f"{cnpj_mod.fmt(c.cnpj):20} {c.name[:36]:36} {mode:36} {c.obligations}{flag}")
+
+
+def _set_hold(cnpj: str, reason: str | None) -> None:
+    ctx = _ctx()
+    with ctx.session_factory.begin() as s:
+        c = s.execute(select(Company).where(Company.cnpj == cnpj_mod.normalize(cnpj))).scalar_one_or_none()
+        if c is None:
+            raise click.ClickException(f"empresa {cnpj} não cadastrada")
+        c.retention_hold_reason = reason
+        audit.record(s, _actor(), "retention.hold" if reason else "retention.release", c.cnpj,
+                     reason=reason or "")
+
+
+@empresa.command("reter")
+@click.argument("cnpj")
+@click.option("--motivo", required=True, help='Ex.: "fiscalização ICMS TVI 123/2026"')
+def empresa_reter(cnpj: str, motivo: str) -> None:
+    """Suspende o descarte dos documentos da empresa (fiscalização ou processo em curso)."""
+    _set_hold(cnpj, motivo.strip()[:300])
+    click.echo("guarda suspensa: nada desta empresa será descartado até 'fra empresa liberar'")
+
+
+@empresa.command("liberar")
+@click.argument("cnpj")
+def empresa_liberar(cnpj: str) -> None:
+    """Volta a aplicar a política de guarda normal à empresa."""
+    _set_hold(cnpj, None)
+    click.echo("guarda normal restabelecida; documentos vencidos serão descartados na próxima rotina")
 
 
 # ---------------------------------------------------------------- certificados
@@ -296,12 +327,20 @@ def worker(interval: int | None) -> None:
              f"; pasta monitorada a cada {scan} s" if scan else "",
              f"; alertas por e-mail para {len(ctx.notifier.recipients)} destinatário(s)" if ctx.notifier else "")
     next_cycle = 0.0
+    last_purge = None
     while not stop.is_set():
         now = time.monotonic()
         try:
             if now >= next_cycle:
                 ctx.orchestrator.run_cycle()
                 next_cycle = now + minutes * 60
+                today = datetime.now(timezone.utc).date()
+                if ctx.settings.retention_purge == "auto" and last_purge != today:
+                    from .retention import purge
+
+                    purge(ctx.session_factory, ctx.storage, today, ctx.settings.retention_years, "worker",
+                          ctx.settings.deadline_rules)
+                    last_purge = today
                 if ctx.notifier:
                     try:
                         ctx.notifier.run()
@@ -397,6 +436,31 @@ def alerts_cmd() -> None:
         click.echo(f"PROCUR.  {cnpj_mod.fmt(p.company.cnpj)} {p.company.name[:30]:30} {p.valid_until:%d/%m/%Y} {state}")
     if any(a[k] for k in ("missing", "failed", "expiring_certificates", "procuracoes")):
         sys.exit(2)
+
+
+@main.command("retencao")
+@click.option("--aplicar", is_flag=True, help="Descarta de fato (sem isto, só lista)")
+def retencao(aplicar: bool) -> None:
+    """Documentos com prazo de guarda vencido (FRA_RETENTION_YEARS, padrão 5 anos)."""
+    from .db import utcnow
+    from .retention import find_expired, purge
+
+    ctx = _ctx()
+    st = ctx.settings
+    today = utcnow().date()
+    items = find_expired(ctx.session_factory, today, st.retention_years, st.deadline_rules)
+    for e in items:
+        click.echo(f"{cnpj_mod.fmt(e.cnpj):20} {e.company[:30]:30} {e.obligation.label:28} {e.period!s:8} "
+                   f"guardar até {e.keep_until:%d/%m/%Y}  {len(e.receipt_ids)} arquivo(s), {e.size / 1e6:.1f} MB")
+    if not items:
+        click.echo(f"nada com prazo de guarda vencido ({st.retention_years} anos)")
+        return
+    if not aplicar:
+        click.echo(f"\n{len(items)} período(s). Nada foi apagado; para descartar: fra retencao --aplicar")
+        return
+    r = purge(ctx.session_factory, ctx.storage, today, st.retention_years, _actor(), st.deadline_rules)
+    click.echo(f"descartados: {r.periods} período(s), {r.files} arquivo(s), {r.bytes / 1e6:.1f} MB"
+               + (f"; {r.errors} falha(s), veja o log" if r.errors else ""))
 
 
 @main.command("notificar")

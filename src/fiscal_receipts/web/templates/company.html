@@ -14,7 +14,8 @@
     {% else %}<span class="badge FOUND">válida até {{ v.strftime('%d/%m/%Y') }}</span>{% endif %}
     <br>Certificado do escritório{% endif %}
   {% if cert %} — válido até <b>{{ cert.not_after.strftime('%d/%m/%Y') }}</b>{% else %} — <span class="badge FAILED">sem certificado no cofre</span>{% endif %}
-  {% if company.dominio_linked %}<br>Domínio: {{ company.dominio_status }}{% endif %}</p>
+  {% if company.dominio_linked %}<br>Domínio: {{ company.dominio_status }}{% endif %}
+  {% if company.retention_hold_reason %}<br><span class="badge FAILED">Guarda suspensa</span> {{ company.retention_hold_reason }} — nada é descartado{% endif %}</p>
 </div>
 
 {% for obligation, jobs in by_obligation.items() %}

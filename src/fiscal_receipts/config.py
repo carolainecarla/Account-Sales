@@ -119,6 +119,10 @@ class Settings(BaseModel):
     default_procurador: str | None = None
     procuracao_expiry_warning_days: int = 45
 
+    # Guarda dos documentos: anos contados de 1º/jan do ano seguinte ao prazo de entrega.
+    retention_years: int = Field(default=5, ge=5)  # menos que 5 anos fica abaixo do prazo decadencial
+    retention_purge: Literal["auto", "manual"] = "auto"  # auto: o worker descarta uma vez por dia
+
     # Alertas por e-mail (vazio = desligado)
     alert_email_to: str | None = None        # destinatários separados por vírgula
     alert_email_from: str | None = None

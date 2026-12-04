@@ -43,6 +43,10 @@ class ReceiptStorage(ABC):
     @abstractmethod
     def exists(self, key: str) -> bool: ...
 
+    @abstractmethod
+    def delete(self, key: str) -> None:
+        """Remove o objeto; não falha se ele já não existir (descarte é idempotente)."""
+
 
 class LocalStorage(ReceiptStorage):
     def __init__(self, root: Path) -> None:
@@ -90,6 +94,15 @@ class LocalStorage(ReceiptStorage):
 
     def exists(self, key: str) -> bool:
         return self._path(key).exists()
+
+    def delete(self, key: str) -> None:
+        path = self._path(key)
+        path.unlink(missing_ok=True)
+        # remove pastas vazias ({cnpj}/{obrigacao}/{periodo}) sem sair da raiz
+        parent = path.parent
+        while parent != self.root and parent.is_dir() and not any(parent.iterdir()):
+            parent.rmdir()
+            parent = parent.parent
 
 
 class S3Storage(ReceiptStorage):
@@ -141,6 +154,11 @@ class S3Storage(ReceiptStorage):
             return True
         except Exception:  # noqa: BLE001 - botocore ClientError 404
             return False
+
+    def delete(self, key: str) -> None:
+        # Em bucket com versionamento isto cria um "delete marker": configure no bucket
+        # NoncurrentVersionExpiration para as versões antigas sumirem de fato.
+        self._s3.delete_object(Bucket=self._bucket, Key=self._k(key))
 
 
 def build_storage(settings: Settings) -> ReceiptStorage:

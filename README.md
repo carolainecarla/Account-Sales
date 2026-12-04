@@ -66,6 +66,7 @@ Código em `src/fiscal_receipts/`:
 | `sources/dominio.py` | Cliente da API do Domínio |
 | `orchestrator.py` | Planejamento, execução concorrente, retentativas, alertas |
 | `notify.py` | Alertas por e-mail (problema novo na hora + lembrete diário) |
+| `retention.py` | Guarda de 5 anos e descarte auditado (com suspensão por empresa) |
 | `storage.py` | Local (gravação atômica) e S3/MinIO (SSE/KMS) |
 | `audit.py` | Trilha de auditoria à prova de adulteração (hash chain) |
 | `web/` | Dashboard (FastAPI + Jinja2) |
@@ -76,7 +77,7 @@ Código em `src/fiscal_receipts/`:
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -e ".[postgres,s3,dev]"
-pytest                      # 95 testes; para PostgreSQL: FRA_TEST_DATABASE_URL=postgresql+psycopg://...
+pytest                      # 101 testes; para PostgreSQL: FRA_TEST_DATABASE_URL=postgresql+psycopg://...
 ```
 
 ### Conhecer em 1 minuto (dados fictícios, fontes simuladas)
@@ -223,6 +224,39 @@ fra notificar            # manda agora a lista em aberto
 
 O remetente deve ser uma conta do domínio do escritório (com SPF/DKIM), senão o
 e-mail tende a cair no spam de quem recebe.
+
+## Guarda dos documentos (5 anos)
+
+Recibos e escriturações ficam guardados por **5 anos contados de 1º de janeiro do ano
+seguinte ao prazo de entrega** (leitura conservadora do prazo decadencial, CTN art.
+173, I). Depois disso, o worker descarta uma vez por dia o arquivo no storage e o
+registro no banco, e anota na auditoria o que foi descartado (empresa, obrigação,
+período, quantidade). A trilha de auditoria não é apagada.
+
+| Documento | Prazo de entrega | Guardado até |
+|---|---|---|
+| EFD ICMS/IPI 11/2026 | 25/12/2026 | 31/12/2031 |
+| EFD ICMS/IPI 12/2026 | 25/01/2027 | 31/12/2032 |
+| ECD 2025 | jun/2026 | 31/12/2031 |
+
+```bash
+fra retencao                     # lista o que já pode ser descartado (não apaga)
+fra retencao --aplicar           # descarta agora (o worker já faz isso sozinho)
+fra empresa reter <CNPJ> --motivo "fiscalização ICMS TVI 123/2026"   # suspende o descarte
+fra empresa liberar <CNPJ>       # volta à regra normal
+```
+
+* **Fiscalização ou processo:** a guarda suspensa vale para a empresa inteira até ser
+  liberada (CTN art. 195, parágrafo único: documentos devem ser mantidos até a
+  solução). Aparece no dashboard e em `fra empresa list`.
+* **Arquivo antigo na pasta:** um SPED de período já vencido baixado no ReceitanetBX
+  vai para a quarentena em vez de ser gravado — a não ser que a empresa esteja com a
+  guarda suspensa (o caso típico de quem baixa arquivos antigos é uma fiscalização).
+* **S3 com versionamento:** o descarte cria um *delete marker*; configure
+  `NoncurrentVersionExpiration` no bucket para as versões antigas sumirem de fato. Se
+  usar Object Lock, o período de retenção do lock não pode passar da política.
+* `FRA_RETENTION_PURGE=manual` desliga o descarte automático (só com `--aplicar`).
+  Menos de 5 anos é recusado na configuração.
 
 Toda a configuração está em [`.env.example`](.env.example). Segredos aceitam a forma
 `FRA_<NOME>_FILE` (Docker/Kubernetes secrets). Há `Dockerfile` e `docker-compose.yml`

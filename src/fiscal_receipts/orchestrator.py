@@ -146,14 +146,23 @@ class Orchestrator:
             same_root = [c for c in companies if cnpj_mod.root(c.cnpj) == cnpj_mod.root(cnpj)]
             return same_root[0] if len(same_root) == 1 else None
 
+        from .retention import is_expired
+
+        today = self._clock().date()
         for group in result.groups:
             unknown: set[str] = set()
+            expired: set[str] = set()
             try:
                 for batch in group.batches:
                     ident = batch.identity
                     company = company_for(ident.cnpj)
                     if company is None:
                         unknown.add(cnpj_mod.fmt(ident.cnpj))
+                        continue
+                    if not company.retention_hold_reason and is_expired(
+                            ident.obligation, ident.period, today, self.settings.retention_years,
+                            self.settings.deadline_rules):
+                        expired.add(f"{cnpj_mod.fmt(ident.cnpj)} {ident.period}")
                         continue
                     with self._sf.begin() as s:
                         job = self._get_or_create_job(s, company.id, ident.obligation, ident.period)
@@ -169,11 +178,17 @@ class Orchestrator:
                 log.exception("falha ao importar o grupo %s; ficará na inbox", group.key)
                 self.dropfolder.discard_staging(group)
                 continue
+            reasons = []
             if unknown:
-                # O que era de empresas cadastradas já foi gravado (e é deduplicado no reprocessamento).
-                self.dropfolder.quarantine_group(
-                    group, "CNPJ não cadastrado: " + ", ".join(sorted(unknown))
-                    + " — cadastre a empresa e rode 'fra pasta reprocessar'")
+                reasons.append("CNPJ não cadastrado: " + ", ".join(sorted(unknown))
+                               + " — cadastre a empresa e rode 'fra pasta reprocessar'")
+            if expired:
+                reasons.append(f"fora do prazo de guarda ({self.settings.retention_years} anos): "
+                               + ", ".join(sorted(expired))
+                               + " — se a empresa está sob fiscalização, rode 'fra empresa reter' e reprocesse")
+            if reasons:
+                # O que era válido já foi gravado (e é deduplicado no reprocessamento).
+                self.dropfolder.quarantine_group(group, "; ".join(reasons))
                 quarantined += len(group.origins)
             else:
                 self.dropfolder.mark_processed(group)

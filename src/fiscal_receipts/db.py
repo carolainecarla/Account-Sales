@@ -66,6 +66,8 @@ class Company(Base):
     procurador_alias: Mapped[str | None] = mapped_column(String(80), nullable=True)
     # Validade da procuração eletrônica outorgada no e-CAC (o cliente pode revogá-la antes).
     procuracao_valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Guarda suspensa (fiscalização, processo): nada desta empresa é descartado.
+    retention_hold_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
     dominio_linked: Mapped[bool] = mapped_column(Boolean, default=False)
     dominio_last_check: Mapped[datetime | None] = mapped_column(TZDateTime, nullable=True)
     dominio_status: Mapped[str | None] = mapped_column(String(200), nullable=True)
@@ -215,7 +217,10 @@ def make_session_factory(engine: Engine) -> sessionmaker:
 
 
 # Colunas adicionadas depois da primeira versão: (tabela, coluna, DDL do tipo).
-_ADDED_COLUMNS = [("companies", "procuracao_valid_until", "DATE")]
+_ADDED_COLUMNS = [
+    ("companies", "procuracao_valid_until", "DATE"),
+    ("companies", "retention_hold_reason", "VARCHAR(300)"),
+]
 
 
 def init_db(engine: Engine) -> None:
